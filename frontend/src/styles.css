@@ -140,6 +140,30 @@ pre,
   color: var(--muted);
 }
 
+.app-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0 2px;
+}
+
+.app-picker-label {
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  color: var(--muted, #8a94a6);
+  text-transform: uppercase;
+}
+
+.app-picker-select {
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: inherit;
+  font-size: 12.5px;
+}
+
 .nav-group {
   display: flex;
   flex-direction: column;

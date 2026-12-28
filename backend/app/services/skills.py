@@ -230,16 +230,26 @@ class SkillService:
         self._save_registry(reg)
 
     # ---------------------------------------------------------------- 同步会话
-    def sync_to(self, agent_dir: Path) -> list[str]:
-        """把已启用技能复制进 <agent-dir>/skills（Pi 启动时递归发现 SKILL.md）。"""
+    def sync_to(self, agent_dir: Path, names: list[str] | None = None) -> list[str]:
+        """把技能复制进 <agent-dir>/skills（Pi 启动时递归发现 SKILL.md）。
+
+        names=None → 平台全量（app 未声明 skills）；names=[...] → 只复制名单内的，
+        `[]` 就是零技能。名单里磁盘上没有的记 warning 跳过（拼错的表现是「模型不会用工具」）。
+        """
         dst_root = agent_dir / "skills"
         if dst_root.exists():
             shutil.rmtree(dst_root)
         dst_root.mkdir(parents=True, exist_ok=True)
         copied: list[str] = []
-        if self.settings.skills_dir.exists():
-            for src in sorted(self.settings.skills_dir.iterdir()):
-                if src.is_dir() and (src / "SKILL.md").exists():
-                    shutil.copytree(src, dst_root / src.name)
-                    copied.append(src.name)
+        if not self.settings.skills_dir.exists():
+            return copied
+        for src in sorted(self.settings.skills_dir.iterdir()):
+            if not (src.is_dir() and (src / "SKILL.md").exists()):
+                continue
+            if names is not None and src.name not in names:
+                continue
+            shutil.copytree(src, dst_root / src.name)
+            copied.append(src.name)
+        for missing in sorted(set(names or []) - set(copied)):
+            print(f"[skills] 会话技能不存在，已跳过：{missing}", flush=True)
         return copied

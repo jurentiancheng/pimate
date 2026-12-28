@@ -1,0 +1,7 @@
+id: demo
+name: 演示系统
+description: 内置演示业务系统：只看平台级能力，用来对照验收（calculator 技能 + 平台 MCP）
+owner: liuxuan
+instructions: AGENTS.md
+# null = 继承平台全部技能（runtime/skills）；写成 [] 才是「零技能」
+skills: null

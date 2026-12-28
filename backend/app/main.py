@@ -15,10 +15,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from .api import auth as auth_api
+from .api import apps as apps_api
 from .api import chat, health, mcp, sessions, skills
 from .config import Settings, get_settings
 from .db import Database
 from .errors import ApiError
+from .services.apps import AppService
 from .services.auth import AuthService
 from .services.mcp import McpService
 from .services.sessions import SessionRegistry
@@ -44,10 +46,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     skills_svc = SkillService(settings)
     mcp_svc = McpService(settings)
+    apps_svc = AppService(settings)
     # 没配 PG_DSN 时退化为单机模式（无用户/无历史），配了就必须连得上
     db = Database(settings.pg_dsn, settings.pg_schema) if settings.pg_dsn else None
     auth_svc = AuthService(db) if db is not None else None
-    registry = SessionRegistry(settings, skills_svc, mcp_svc, db)
+    registry = SessionRegistry(settings, skills_svc, mcp_svc, db, apps_svc)
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -61,6 +64,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         skills_svc.ensure_builtins()
         mcp_svc.ensure_defaults()
         mcp_svc.sync_to(settings.probe_agent_dir)
+        # 业务系统清单：启动即加载，坏配置在启动日志里可见
+        apps_svc.load()
         reaper = asyncio.create_task(_idle_reaper(registry))
         app.state.ready = True
         try:
@@ -87,6 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.registry = registry
     app.state.db = db
     app.state.auth = auth_svc
+    app.state.apps = apps_svc
 
     app.add_middleware(
         CORSMiddleware,
@@ -96,7 +102,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["*"],
     )
 
-    for router in (auth_api.router, health.router, sessions.router, skills.router, mcp.router, chat.router):
+    for router in (
+        auth_api.router,
+        health.router,
+        apps_api.router,
+        sessions.router,
+        skills.router,
+        mcp.router,
+        chat.router,
+    ):
         app.include_router(router, prefix=API_PREFIX)
 
     # ------------------------------------------------------------ 错误处理

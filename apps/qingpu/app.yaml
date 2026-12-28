@@ -1,0 +1,7 @@
+id: qingpu
+name: 青浦工地（占位）
+description: M1 的第二业务系统占位，只用于验证 app 级能力隔离，不接任何真实接口
+owner: liuxuan
+instructions: AGENTS.md
+# 显式零技能：与本 app 的业务边界一致（M2 才接真实接口）
+skills: []
