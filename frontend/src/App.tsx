@@ -45,13 +45,14 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [loadHealth]);
 
-  // 业务系统清单：进页面拉一次；选中的 app 不在列表里就退回第一个
+  // 业务系统清单：拿到 token 后拉（GET /api/apps 要鉴权，登录前拉会 401 且不再重试）
   useEffect(() => {
+    if (!token) return;
     void api
       .listApps()
       .then((res) => setApps(res.items ?? []))
       .catch(() => setApps([]));
-  }, []);
+  }, [token]);
 
   useEffect(() => {
     if (apps.length && !apps.some((a) => a.id === appId)) setAppId(apps[0].id);
