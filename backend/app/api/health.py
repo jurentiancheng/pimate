@@ -91,6 +91,8 @@ async def health(request: Request) -> dict[str, Any]:
         },
         "skills": {"enabled": len(names["enabled"]), "disabled": len(names["disabled"])},
         "mcp": {"servers": len(merged), "connected": connected},
+        # 排障第一现场：app 真的被加载了吗
+        "apps": {"count": len(state.apps.apps), "ids": sorted(state.apps.apps)},
         "env": session_env_preview(settings),
         "mcpErrors": probe.get("errors") or [],
         "piNote": probe.get("note"),

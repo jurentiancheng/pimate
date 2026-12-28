@@ -5,6 +5,7 @@ import { Markdown } from '../components/Markdown';
 import { PlusIcon, RefreshIcon, SendIcon, StopIcon } from '../components/icons';
 import { errorHint, pretty, stopReasonText, timeStr, truncate } from '../format';
 import type {
+  AppItem,
   ChatEvent,
   RunRecord,
   SessionInfo,
@@ -88,7 +89,7 @@ const fmtTime = (iso: string) => {
   ).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 
-export default function ChatPage() {
+export default function ChatPage({ appId, apps }: { appId: string; apps: AppItem[] }) {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [sessionLoading, setSessionLoading] = useState(false);
@@ -105,6 +106,7 @@ export default function ChatPage() {
 
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
+  const [appNotice, setAppNotice] = useState<string | null>(null);
   const [runError, setRunError] = useState<{ code: string; message: string; hint: string } | null>(null);
   const [lastRun, setLastRun] = useState<{ runId?: string; stopReason?: string; usage?: unknown } | null>(
     null,
@@ -133,7 +135,12 @@ export default function ChatPage() {
     setSessionError(null);
     try {
       const detail = await api.getSessionDetail(id);
-      setSession({ sessionId: detail.sessionId, status: 'ready', title: detail.title } as SessionInfo);
+      setSession({
+        sessionId: detail.sessionId,
+        status: 'ready',
+        title: detail.title,
+        appId: detail.appId,
+      } as SessionInfo);
       setMessages(
         detail.messages.map((m) => ({
           id: `h_${m.seq}`,
@@ -162,7 +169,7 @@ export default function ChatPage() {
     setSessionLoading(true);
     setSessionError(null);
     try {
-      const created = await api.createSession({ title: '新会话' });
+      const created = await api.createSession({ title: '新会话', appId });
       setSession(created);
       setMessages([]);
       setTrace([]);
@@ -184,7 +191,7 @@ export default function ChatPage() {
     } finally {
       setSessionLoading(false);
     }
-  }, [refreshSessions]);
+  }, [refreshSessions, appId]);
 
   useEffect(() => {
     if (bootRef.current) return; // 严格模式双跑守卫
@@ -426,6 +433,17 @@ export default function ChatPage() {
     [streaming, stop, loadDetail],
   );
 
+  // 切换业务系统 = 换一套会话，禁止一个会话中途换 app（否则历史与审计错乱）
+  const appRef = useRef(appId);
+  useEffect(() => {
+    if (appRef.current === appId) return;
+    appRef.current = appId;
+    const label = apps.find((a) => a.id === appId)?.name ?? appId;
+    setAppNotice(`已切换到「${label}」系统，并新建了属于它的会话`);
+    if (streaming) stop();
+    void openSession();
+  }, [appId, apps, streaming, stop, openSession]);
+
   const skillsCount = session?.skills?.length ?? 0;
   const mcpOnline = (session?.mcpServers ?? []).filter((s) => s.state === 'connected').length;
   const activeId = session?.sessionId ?? '';
@@ -471,6 +489,12 @@ export default function ChatPage() {
         </Notice>
       ) : null}
 
+      {appNotice ? (
+        <Notice tone="info" title="业务系统已切换" onClose={() => setAppNotice(null)}>
+          {appNotice}
+        </Notice>
+      ) : null}
+
       <div className={`agent-shell ${traceOpen ? 'trace-open' : 'trace-closed'}`}>
         {/* 左侧：会话列表 */}
         <aside className="sessions-panel">
@@ -506,7 +530,7 @@ export default function ChatPage() {
           <div className="panel-head">
             <span className="ellipsis">{session?.title ?? '新会话'}</span>
             <span className="muted small mono">
-              {session?.sessionId ?? '—'} · {skillsCount} 技能 · MCP {mcpOnline}
+              {session?.sessionId ?? '—'} · {session?.appId ?? '—'} · {skillsCount} 技能 · MCP {mcpOnline}
               {lastRun?.stopReason ? ` · 上一轮 ${stopReasonText(lastRun.stopReason)}` : ''}
             </span>
           </div>

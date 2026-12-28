@@ -141,6 +141,7 @@ export default function SkillsPage() {
           </p>
         </div>
         <div className="row gap">
+          <Badge tone="warn">平台级配置</Badge>
           <Badge tone="ok">{enabledCount} 启用</Badge>
           <Badge tone="neutral">{items.length - enabledCount} 停用</Badge>
           <button type="button" className="btn btn-ghost" onClick={() => void load()} disabled={loading}>

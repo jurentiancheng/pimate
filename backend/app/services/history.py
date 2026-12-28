@@ -292,7 +292,7 @@ class RunRecorder:
 # ---------------------------------------------------------------------- 查询
 async def list_sessions(db: Database, user_id: str, limit: int = 50) -> list[dict[str, Any]]:
     rows = await db.fetchall(
-        """select s.id, s.title, s.created_at, s.updated_at, s.message_count,
+        """select s.id, s.title, s.app_id, s.created_at, s.updated_at, s.message_count,
                   coalesce(sum(r.input_tokens), 0) as input_tokens,
                   coalesce(sum(r.output_tokens), 0) as output_tokens,
                   count(r.id) as run_count
@@ -310,6 +310,7 @@ def _session_row(r: dict[str, Any]) -> dict[str, Any]:
     return {
         "sessionId": r["id"],
         "title": r["title"],
+        "appId": r.get("app_id"),
         "createdAt": r["created_at"].isoformat(),
         "updatedAt": r["updated_at"].isoformat(),
         "messageCount": int(r["message_count"] or 0),
@@ -321,7 +322,8 @@ def _session_row(r: dict[str, Any]) -> dict[str, Any]:
 async def load_session(db: Database, user_id: str, session_id: str) -> dict[str, Any]:
     """取会话并校验归属；不存在与不属于当前用户统一 404。"""
     row = await db.fetchone(
-        "select id, title, created_at, updated_at, message_count from sessions where id = %s and user_id = %s",
+        "select id, title, app_id, created_at, updated_at, message_count"
+        " from sessions where id = %s and user_id = %s",
         (session_id, user_id),
     )
     if not row:
@@ -376,6 +378,7 @@ async def session_detail(db: Database, user_id: str, session_id: str) -> dict[st
     return {
         "sessionId": session["id"],
         "title": session["title"],
+        "appId": session.get("app_id"),
         "createdAt": session["created_at"].isoformat(),
         "updatedAt": session["updated_at"].isoformat(),
         "messages": [

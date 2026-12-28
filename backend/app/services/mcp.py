@@ -20,6 +20,7 @@ from ..config import Settings
 from ..errors import ApiError
 from ..pi.proc import build_env
 from ..pi.translator import normalize_server_name
+from .apps import AppSpec
 
 SERVER_NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 # 列表接口回显的凭据占位符；写回时会被过滤掉，不会覆盖真实值
@@ -83,9 +84,12 @@ class McpService:
             "configured": True,
         }
 
-    def list_config(self) -> list[dict[str, Any]]:
-        servers = self.load_config().get("mcpServers") or {}
+    def list_config_from(self, cfg: dict[str, Any]) -> list[dict[str, Any]]:
+        servers = cfg.get("mcpServers") or {}
         return [self._entry(name, raw or {}) for name, raw in servers.items() if isinstance(raw, dict)]
+
+    def list_config(self) -> list[dict[str, Any]]:
+        return self.list_config_from(self.load_config())
 
     def _require(self, name: str) -> dict[str, Any]:
         servers = self.load_config().setdefault("mcpServers", {})
@@ -180,9 +184,15 @@ class McpService:
         del servers[name]
         self.save_config(cfg)
 
-    def sync_to(self, agent_dir: Path) -> None:
-        """把全局 mcp.json 复制进会话 agent-dir（用户级作用域，绕开 project trust）。"""
+    def sync_to(self, agent_dir: Path, app: AppSpec | None = None) -> None:
+        """把 mcp.json 复制进会话 agent-dir（用户级作用域，绕开 project trust）。
+
+        app 声明了 `mcp` 文件就用该文件（app 覆盖），否则用全局 runtime/mcp.json。
+        """
         agent_dir.mkdir(parents=True, exist_ok=True)
+        if app is not None and app.mcp_path is not None:
+            (agent_dir / "mcp.json").write_text(app.mcp_path.read_text(encoding="utf-8"), encoding="utf-8")
+            return
         cfg = self.load_config()
         (agent_dir / "mcp.json").write_text(
             json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

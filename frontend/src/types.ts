@@ -38,6 +38,8 @@ export interface SessionInfo {
   sessionId: string;
   status: string;
   title?: string;
+  appId?: string;
+  instructionsHash?: string;
   createdAt?: string;
   messageCount?: number;
   pendingRestart?: boolean;
@@ -45,6 +47,18 @@ export interface SessionInfo {
   skills?: SessionSkillRef[];
   mcpServers?: SessionMcpRef[];
   pi?: { pid?: number; restarts?: number; uptimeSec?: number };
+}
+
+/** 业务系统（apps/<id>/app.yaml）：控制台选择器与 /api/apps 的契约 */
+export interface AppItem {
+  id: string;
+  name: string;
+  description: string;
+  owner: string;
+  instructionsHash: string | null;
+  /** null = 继承平台全部技能；[] = 零技能 */
+  skills: string[] | null;
+  mcp: string[] | null;
 }
 
 export interface SkillItem {
@@ -148,6 +162,7 @@ export interface RunRecord {
 export interface SessionDetail {
   sessionId: string;
   title: string;
+  appId?: string;
   createdAt: string;
   updatedAt: string;
   messages: Array<{ seq: number; role: 'user' | 'assistant'; content: string; at: string }>;

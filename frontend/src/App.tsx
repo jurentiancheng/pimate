@@ -7,7 +7,7 @@ import ChatPage from './pages/ChatPage';
 import LoginPage from './pages/LoginPage';
 import SkillsPage from './pages/SkillsPage';
 import McpPage from './pages/McpPage';
-import type { AuthUser, Health } from './types';
+import type { AppItem, AuthUser, Health } from './types';
 
 const NAV = [
   { to: '/chat', label: '智能体', icon: <ChatIcon /> },
@@ -20,6 +20,14 @@ export default function App() {
   const [healthError, setHealthError] = useState<string | null>(null);
   const [token, setTokenState] = useState(api.getToken());
   const [user, setUser] = useState<AuthUser | null>(null);
+  // 当前业务系统（决策 5：控制台形态）；切换 = 换一个系统的会话，存 localStorage
+  const [apps, setApps] = useState<AppItem[]>([]);
+  const [appId, setAppIdState] = useState(() => localStorage.getItem('murre.appId') || 'demo');
+
+  const setAppId = useCallback((id: string) => {
+    localStorage.setItem('murre.appId', id);
+    setAppIdState(id);
+  }, []);
 
   const loadHealth = useCallback(async () => {
     try {
@@ -36,6 +44,18 @@ export default function App() {
     const timer = window.setInterval(() => void loadHealth(), 10_000);
     return () => window.clearInterval(timer);
   }, [loadHealth]);
+
+  // 业务系统清单：进页面拉一次；选中的 app 不在列表里就退回第一个
+  useEffect(() => {
+    void api
+      .listApps()
+      .then((res) => setApps(res.items ?? []))
+      .catch(() => setApps([]));
+  }, []);
+
+  useEffect(() => {
+    if (apps.length && !apps.some((a) => a.id === appId)) setAppId(apps[0].id);
+  }, [apps, appId, setAppId]);
 
   // 任意接口返回 401 → 清 token 回登录页
   useEffect(() => {
@@ -119,6 +139,27 @@ export default function App() {
           </div>
         </div>
 
+        <div className="app-picker">
+          <label className="app-picker-label" htmlFor="app-select">
+            业务系统
+          </label>
+          <select
+            id="app-select"
+            className="app-picker-select"
+            value={appId}
+            onChange={(e) => setAppId(e.target.value)}
+            disabled={apps.length === 0}
+            title="切换业务系统会新建一个属于它的会话"
+          >
+            {apps.length === 0 ? <option value={appId}>{appId}（未加载）</option> : null}
+            {apps.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <div className="nav-group">
           <div className="nav-group-title">工作区</div>
           <nav className="nav">
@@ -198,7 +239,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Navigate to="/chat" replace />} />
           <Route path="/login" element={<Navigate to="/chat" replace />} />
-          <Route path="/chat" element={<ChatPage />} />
+          <Route path="/chat" element={<ChatPage appId={appId} apps={apps} />} />
           <Route path="/skills" element={<SkillsPage />} />
           <Route path="/mcp" element={<McpPage />} />
           <Route path="*" element={<Navigate to="/chat" replace />} />

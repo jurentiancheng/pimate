@@ -209,6 +209,7 @@ export default function McpPage() {
           </p>
         </div>
         <div className="row gap">
+          <Badge tone="warn">平台级配置</Badge>
           <Badge tone="ok">{connected} 在线</Badge>
           <Badge tone="neutral">{items.length} 个</Badge>
           <button type="button" className="btn btn-ghost" onClick={() => void load()} disabled={loading}>

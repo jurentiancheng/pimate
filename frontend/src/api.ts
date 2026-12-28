@@ -1,6 +1,7 @@
 /** 后端 REST + SSE 客户端。契约见 docs/pi-integration-spec.md §4 / §5。 */
 import type {
   ApiErrorBody,
+  AppItem,
   AuthResult,
   AuthUser,
   SessionDetail,
@@ -127,7 +128,10 @@ export const getSessionDetail = (id: string) =>
 
 export const getHealth = () => request<Health>('/health');
 
-export const createSession = (payload: { title?: string; clientId?: string } = {}) =>
+/** 业务系统清单（apps/<id>/app.yaml，只读） */
+export const listApps = () => request<{ items: AppItem[] }>('/apps');
+
+export const createSession = (payload: { title?: string; clientId?: string; appId?: string } = {}) =>
   request<SessionInfo>('/sessions', {
     method: 'POST',
     body: JSON.stringify({ clientId: 'web-dev', ...payload }),

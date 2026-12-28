@@ -20,6 +20,8 @@ class LoginRequest(BaseModel):
 class SessionCreateRequest(BaseModel):
     title: str | None = None
     clientId: str | None = None
+    # 不传 = 落 settings.default_app_id（老前端不改也能跑）
+    appId: str | None = None
 
 
 class ChatRequest(BaseModel):

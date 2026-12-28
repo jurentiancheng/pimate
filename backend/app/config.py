@@ -143,6 +143,10 @@ class Settings:
     # auto: 先试 live，spawn/模型不可用时自动降级到 mock
     driver: str = "auto"
     runtime_dir: Path = field(default_factory=lambda: REPO_ROOT / "runtime")
+    # 业务系统目录（apps/<id>/app.yaml）：配置即代码，改完重启生效
+    apps_dir: Path = field(default_factory=lambda: REPO_ROOT / "apps")
+    # 老请求不传 appId 时落到哪个 app
+    default_app_id: str = "demo"
     pi_bin: str | None = field(default_factory=lambda: _resolve_pi_bin(""))
 
     # 模型（写入 <agent-dir>/models.json）
@@ -254,6 +258,8 @@ class Settings:
     def ensure_dirs(self) -> None:
         for d in (
             self.runtime_dir,
+            # 只建 apps 本身：app 子目录是人的资产，程序不该凭空生成业务配置
+            self.apps_dir,
             self.skills_dir,
             self.skills_disabled_dir,
             self.agents_dir,
@@ -271,6 +277,8 @@ class Settings:
         return cls(
             driver=_env("PI_DRIVER", "auto").strip().lower() or "auto",
             runtime_dir=Path(_env("PI_RUNTIME_DIR", str(REPO_ROOT / "runtime"))).expanduser(),
+            apps_dir=Path(_env("PI_APPS_DIR", str(REPO_ROOT / "apps"))).expanduser(),
+            default_app_id=_env("PI_DEFAULT_APP_ID", "demo").strip() or "demo",
             pi_bin=_resolve_pi_bin(_env("PI_BIN", "")),
             model_provider=_env("PI_MODEL_PROVIDER", "mock"),
             model_id=_env("PI_MODEL_ID", "mock-model"),

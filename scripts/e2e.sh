@@ -5,6 +5,7 @@
 #   bash scripts/e2e.sh                       # 用已在跑的栈；没跑就自己拉起（前后端全起）
 #   BASE_URL=http://127.0.0.1:5181 bash scripts/e2e.sh   # 指定地址（可指向前端代理）
 #   bash scripts/e2e.sh --backend-only        # 只起后端（更快，不验证前端代理那一段）
+#   bash scripts/e2e.sh --ensure-only         # 只保证栈可用就退出（accept.sh 复用它）
 #
 # 退出码 0 = 全部用例通过。断言细节见 scripts/e2e_chain.py。
 set -euo pipefail
@@ -15,9 +16,11 @@ LOG_DIR="$REPO/.dev-logs"
 mkdir -p "$LOG_DIR"
 
 BACKEND_ONLY=0
+ENSURE_ONLY=0
 for arg in "$@"; do
   case "$arg" in
     --backend-only) BACKEND_ONLY=1 ;;
+    --ensure-only) ENSURE_ONLY=1 ;;
     -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
     *) echo "未知参数：$arg" >&2; exit 2 ;;
   esac
@@ -69,7 +72,22 @@ if [[ -z "$BASE_URL" ]]; then
     sleep 1
   done
   [[ -n "$BASE_URL" ]] || { echo "✗ 拉起失败，见 .dev-logs/e2e_boot.log" >&2; tail -40 "$LOG_DIR/e2e_boot.log" >&2 || true; exit 1; }
+  # --ensure-only（accept.sh 用）：栈留给调用方，不在这里收尸，只把 pid 交给它
+  if [[ "$ENSURE_ONLY" == "1" ]]; then
+    trap - EXIT INT TERM
+    echo "$DEV_PID" > "$LOG_DIR/stack.pid"
+  fi
 fi
 
 echo "→ 目标地址：$BASE_URL"
+
+if [[ "$ENSURE_ONLY" == "1" ]]; then
+  # 只保证栈可用：把地址写给调用方（accept.sh 读它），不跑断言
+  printf '%s\n' "$BASE_URL" > "$LOG_DIR/accept_base.txt"
+  exit 0
+fi
+
 python3 scripts/e2e_chain.py --base "$BASE_URL"
+
+# M1：同一套栈上再跑一遍 app 验收（docs/34 §1「e2e.sh 加一条跑 accept.sh demo」）
+bash scripts/accept.sh demo --base "$BASE_URL"

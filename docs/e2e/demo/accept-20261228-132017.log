@@ -1,0 +1,12 @@
+M1 验收 app=demo base=http://127.0.0.1:8000
+  ✅ A1 加载器生效
+  ✅ A2 服务健康带 app 计数
+  ✅ A3 建会话绑定 app
+  ✅ A4 SSE 首帧一致
+  ✅ A5 能力隔离
+  ✅ A6 无 appId 不回归
+  ✅ A7 指令真进 prompt（文件哈希链 + 会话副本）
+  ✅ A8 库落库
+
+结论：8/8 项通过
+PASS ✅ app=demo

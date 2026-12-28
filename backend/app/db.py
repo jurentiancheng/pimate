@@ -35,11 +35,13 @@ create table if not exists sessions (
     id             text primary key,
     user_id        text not null references users(id) on delete cascade,
     title          text not null default '新会话',
+    app_id         text not null default 'demo',
+    tenant_id      text,
     created_at     timestamptz not null default now(),
     updated_at     timestamptz not null default now(),
     message_count  int not null default 0
 );
-create index if not exists idx_sessions_user on sessions(user_id, updated_at desc);
+-- 索引建在 _init_sync 里：老库要先补 app_id 列，DDL 里直接建会因缺列失败
 
 create table if not exists messages (
     id          bigserial primary key,
@@ -101,6 +103,20 @@ class Database:
                 cur.execute(f"create schema if not exists {self.schema}")
                 cur.execute(f"set search_path to {self.schema}")
                 cur.execute(DDL)
+                # 老库补列：create table if not exists 不会给已存在的表加列
+                cur.execute(
+                    "select 1 from information_schema.columns"
+                    " where table_schema = current_schema() and table_name = 'sessions' and column_name = 'app_id'"
+                )
+                if cur.fetchone() is None:
+                    cur.execute("alter table sessions add column if not exists app_id text not null default 'demo'")
+                    cur.execute("alter table sessions add column if not exists tenant_id text")
+                    # 索引定义变了（多 app_id）：老库这里一次性重建
+                    cur.execute("drop index if exists idx_sessions_user")
+                cur.execute(
+                    "create index if not exists idx_sessions_user"
+                    " on sessions(user_id, app_id, updated_at desc)"
+                )
         finally:
             conn.close()
         self._pool = psycopg2.pool.ThreadedConnectionPool(

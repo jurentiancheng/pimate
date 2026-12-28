@@ -23,7 +23,10 @@ def _uid(user: dict[str, Any] | None) -> str | None:
 @router.post("/sessions", status_code=201)
 async def create_session(payload: SessionCreateRequest, request: Request, user: User) -> JSONResponse:
     session = await request.app.state.registry.create(
-        title=payload.title, client_id=payload.clientId, user_id=_uid(user)
+        title=payload.title,
+        client_id=payload.clientId,
+        user_id=_uid(user),
+        app_id=payload.appId or request.app.state.settings.default_app_id,
     )
     return JSONResponse(status_code=201, content=session.to_public(detail=True))
 
@@ -59,6 +62,7 @@ async def get_session(session_id: str, request: Request, user: User) -> dict[str
             "sessionId": row["id"],
             "title": row["title"],
             "status": "closed",
+            "appId": row.get("app_id"),
             "createdAt": row["created_at"].isoformat(),
             "lastActivityAt": row["updated_at"].isoformat(),
             "messageCount": row["message_count"],

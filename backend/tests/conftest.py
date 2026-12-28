@@ -36,8 +36,17 @@ FAKE_PROBE: dict[str, Any] = {
 
 @pytest.fixture
 def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
+    # apps/ 指到 tmp：测试不读仓库里的真实 app 配置；种子一个 demo 供默认 appId 用
+    apps_dir = tmp_path / "apps"
+    demo = apps_dir / "demo"
+    demo.mkdir(parents=True)
+    (demo / "app.yaml").write_text(
+        "id: demo\nname: 演示系统\ndescription: 测试用\nowner: test\n", encoding="utf-8"
+    )
+    (demo / "AGENTS.md").write_text("你是演示系统助手。\n", encoding="utf-8")
     cfg = Settings(
         runtime_dir=tmp_path / "runtime",
+        apps_dir=apps_dir,
         driver="mock",
         pi_bin=str(tmp_path / "no-such-pi"),  # 不 spawn 真 pi
         model_base_url="",

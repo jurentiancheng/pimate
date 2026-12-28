@@ -16,6 +16,7 @@ from typing import Any, AsyncIterator
 
 from ..config import Settings
 from ..errors import ApiError, error_body
+from ..services.apps import AppSpec
 from ..services.mcp import McpService
 from ..services.skills import SkillService
 from .proc import PiProcess, PiProcessError, PiTimeoutError, build_env
@@ -66,10 +67,14 @@ class AgentSession:
         client_id: str | None = None,
         user_id: str | None = None,
         resumed: bool = False,
+        app: AppSpec | None = None,
     ) -> None:
         self.id = session_id
         self.user_id = user_id
         self.resumed = resumed
+        self.app = app
+        self.app_id = app.id if app else None
+        self.instructions_hash = app.instructions_hash if app else None
         self.settings = settings
         self.skills_svc = skills_svc
         self.mcp_svc = mcp_svc
@@ -136,8 +141,11 @@ class AgentSession:
         self.status = "starting"
         self.agent_dir.mkdir(parents=True, exist_ok=True)
         self._write_models_json()
-        self.mcp_svc.sync_to(self.agent_dir)
-        self.skills_svc.sync_to(self.agent_dir)
+        # app 的指令文件复制成 agent-dir/AGENTS.md（每会话唯一配置目录，mcp.json/models.json 同款做法）
+        if self.app is not None and self.app.instructions_path is not None:
+            shutil.copyfile(self.app.instructions_path, self.agent_dir / "AGENTS.md")
+        self.mcp_svc.sync_to(self.agent_dir, app=self.app)
+        self.skills_svc.sync_to(self.agent_dir, names=self.app.skills if self.app else None)
 
         if self.mode == "live":
             try:
@@ -216,6 +224,14 @@ class AgentSession:
             "--agent-dir",
             str(self.agent_dir),
         ]
+        # 业务规则/人设：append 而非替换 system prompt，保留 Pi 内置约定（docs/33 §9）
+        instructions = self.agent_dir / "AGENTS.md"
+        if instructions.is_file():
+            argv += ["--append-system-prompt", str(instructions)]
+        if self.app is not None:
+            # 技能清单以 app.yaml 为权威：关掉 Pi 的自动发现，否则宿主机级技能
+            # （~/.agents/skills、~/.claude/skills）会串进业务会话
+            argv += ["--no-skills", "--skill", str(self.agent_dir / "skills")]
         if self.settings.model_base_url:
             argv += ["--provider", self.settings.model_provider, "--model", self.settings.model_id]
         if self.settings.tools:
@@ -335,6 +351,8 @@ class AgentSession:
             "lastActivityAt": self.last_activity_at,
             "userId": self.user_id,
             "resumed": self.resumed,
+            "appId": self.app_id,
+            "instructionsHash": self.instructions_hash,
         }
         if detail:
             data["pendingRestart"] = self.pending_restart
@@ -369,6 +387,9 @@ class AgentSession:
                     "skills": [{"name": s["name"]} for s in self.skills],
                     "mcpServers": [{"name": s["name"], "state": s.get("state")} for s in self.mcp_servers],
                     "driver": self.mode,
+                    # 「指令真的生效」的唯一可断言信号（指令文件 sha256 前 12 位）
+                    "appId": self.app_id,
+                    "instructionsHash": self.instructions_hash,
                 },
             )
             yield (

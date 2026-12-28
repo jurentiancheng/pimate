@@ -6,6 +6,7 @@ from typing import Any
 # code -> (HTTP 状态码, 是否可重试)
 ERROR_CODES: dict[str, tuple[int, bool]] = {
     "SESSION_NOT_FOUND": (404, False),
+    "APP_NOT_FOUND": (404, False),
     "SESSION_BUSY": (409, True),
     "SKILL_INVALID": (400, False),
     "SKILL_EXISTS": (409, False),
