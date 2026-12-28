@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
+import sys
 import time
 from typing import Any
 
@@ -130,7 +132,29 @@ class SessionRegistry:
         else:
             raise ApiError("SESSION_NOT_FOUND", f"会话不存在：{session_id}")
         if self.db is not None:
-            await self.db.execute("delete from sessions where id = %s", (session_id,))  # type: ignore[attr-defined]
+            await self.db.execute(  # type: ignore[attr-defined]
+                "delete from sessions where id = %s and user_id = %s", (session_id, user_id or "local")
+            )
+        self._cleanup_files(session_id, user_id or "local")
+
+    def _cleanup_files(self, session_id: str, uid: str) -> None:
+        """删会话的磁盘原文（docs/36 §5.5，P2-4）：pi 会话 JSONL / RPC 日志 / agent-dir。
+
+        尽力而为：删文件失败只打日志，不能让已删库的 DELETE 变 500（docs/39 §9-4）。
+        路径一律走 user_runtime，不手拼（目录布局唯一生成点）。
+        """
+        runtime = self.settings.user_runtime(uid)
+        targets = list(runtime.pi_sessions_dir.glob(f"*_{session_id}.jsonl"))
+        targets.append(runtime.logs_dir / f"{session_id}.jsonl")
+        targets.append(runtime.agents_dir / session_id)
+        for path in targets:
+            try:
+                if path.is_dir():
+                    shutil.rmtree(path)
+                elif path.exists():
+                    path.unlink()
+            except OSError as exc:
+                print(f"[warn] 删除会话 {session_id} 的 {path} 失败：{exc}", file=sys.stderr)
 
     async def close_all(self) -> None:
         for session in list(self.sessions.values()):

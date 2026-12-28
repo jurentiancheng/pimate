@@ -461,7 +461,7 @@ export default function McpPage() {
                 <div key={idx} className="row gap">
                   <input
                     className="input mono"
-                    placeholder="Authorization"
+                    placeholder="X-API-Key"
                     value={r.key}
                     onChange={(e) =>
                       setForm({
@@ -474,7 +474,7 @@ export default function McpPage() {
                   />
                   <input
                     className="input mono"
-                    placeholder="Bearer ${TOKEN}"
+                    placeholder="${API_KEY}"
                     value={r.value}
                     onChange={(e) =>
                       setForm({

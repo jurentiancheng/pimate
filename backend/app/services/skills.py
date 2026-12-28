@@ -249,6 +249,10 @@ class SkillService:
             if names is not None and src.name not in names:
                 continue
             shutil.copytree(src, dst_root / src.name)
+            # 用户级副本：文件 0600（docs/36 §4.4 / §9-9）
+            for f in (dst_root / src.name).rglob("*"):
+                if f.is_file():
+                    f.chmod(0o600)
             copied.append(src.name)
         for missing in sorted(set(names or []) - set(copied)):
             print(f"[skills] 会话技能不存在，已跳过：{missing}", flush=True)

@@ -71,6 +71,8 @@ class AgentSession:
     ) -> None:
         self.id = session_id
         self.user_id = user_id
+        # 用户级目录（docs/36 §4.4）：agent-dir / pi-sessions / logs 都在 users/<uid>/ 下
+        self.runtime = settings.user_runtime(user_id)
         self.resumed = resumed
         self.app = app
         self.app_id = app.id if app else None
@@ -104,7 +106,7 @@ class AgentSession:
     # ------------------------------------------------------------------ 基本信息
     @property
     def agent_dir(self) -> Path:
-        return self.settings.agents_dir / self.id
+        return self.runtime.agents_dir / self.id
 
     @property
     def model_info(self) -> dict[str, Any]:
@@ -140,10 +142,14 @@ class AgentSession:
     async def start(self) -> None:
         self.status = "starting"
         self.agent_dir.mkdir(parents=True, exist_ok=True)
+        self.agent_dir.chmod(0o700)
+        self.runtime.pi_sessions_dir.mkdir(parents=True, exist_ok=True)
+        self.runtime.logs_dir.mkdir(parents=True, exist_ok=True)
         self._write_models_json()
         # app 的指令文件复制成 agent-dir/AGENTS.md（每会话唯一配置目录，mcp.json/models.json 同款做法）
         if self.app is not None and self.app.instructions_path is not None:
             shutil.copyfile(self.app.instructions_path, self.agent_dir / "AGENTS.md")
+            (self.agent_dir / "AGENTS.md").chmod(0o600)
         self.mcp_svc.sync_to(self.agent_dir, app=self.app)
         self.skills_svc.sync_to(self.agent_dir, names=self.app.skills if self.app else None)
 
@@ -205,9 +211,11 @@ class AgentSession:
                 }
             },
         }
-        (self.agent_dir / "models.json").write_text(
+        models = self.agent_dir / "models.json"
+        models.write_text(
             json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
+        models.chmod(0o600)
 
     def _argv(self) -> list[str]:
         if not self.settings.pi_bin:
@@ -216,11 +224,12 @@ class AgentSession:
             self.settings.pi_bin,
             "--mode",
             "rpc",
-            # 会话落盘到 runtime/pi-sessions：进程重启、用户下次进来都能续上下文
+            # 会话落盘到 users/<uid>/pi-sessions：进程重启、用户下次进来都能续上下文
+            # pi 自己创建 pi-sessions/*.jsonl（文件名不可预知），权限由 pi 决定；目录已 0700 隔离
             "--session-id",
             self.id,
             "--session-dir",
-            str(self.settings.pi_sessions_dir),
+            str(self.runtime.pi_sessions_dir),
             "--agent-dir",
             str(self.agent_dir),
         ]
@@ -239,11 +248,15 @@ class AgentSession:
         return argv
 
     async def _spawn(self) -> None:
+        log_path = self.runtime.logs_dir / f"{self.id}.jsonl"
+        # proc.py 以 "ab" 打开日志；先建 0600 文件，后续追加沿用该 inode 权限
+        log_path.touch(exist_ok=True)
+        log_path.chmod(0o600)
         self.proc = PiProcess(
             self._argv(),
             cwd=self.settings.session_cwd or str(self.agent_dir),
             env=build_env({self.settings.api_key_env: self.settings.api_key_value}),
-            log_path=self.settings.logs_dir / f"{self.id}.jsonl",
+            log_path=log_path,
         )
         await self.proc.start()
         # 握手：确认子进程真的在按协议应答

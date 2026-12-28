@@ -16,5 +16,7 @@
     "noFallthroughCasesInSwitch": true,
     "types": ["vite/client"]
   },
-  "include": ["src"]
+  "include": ["src"],
+  // 测试文件跑 node --experimental-strip-types，不进 tsc（缺 @types/node，且 import 带 .ts 后缀）
+  "exclude": ["src/**/*.test.ts"]
 }

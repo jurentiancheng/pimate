@@ -71,31 +71,12 @@ def is_local_endpoint(url: str) -> bool:
         return False
 
 
-TOKEN: str = ""
+# gateway 验收：E2E_USER 非空时注入 X-User-Id；未设不带头，走 local
+E2E_USER = os.environ.get("E2E_USER", "").strip()
 
 
 def auth_headers() -> dict[str, str]:
-    return {"Authorization": f"Bearer {TOKEN}"} if TOKEN else {}
-
-
-def ensure_login(base: str) -> None:
-    """后端启用账号体系时先注册一个验收账号；未启用则跳过。"""
-    global TOKEN
-    import time as _time
-    import urllib.error
-
-    user = f"verify_{int(_time.time())}"
-    body = json.dumps({"username": user, "password": "verify-pw-123456"}).encode("utf-8")
-    req = urllib.request.Request(
-        base + "/api/auth/register", data=body, method="POST",
-        headers={"Content-Type": "application/json"},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            TOKEN = json.loads(resp.read().decode("utf-8")).get("token", "")
-        print(f"→ 已登录验收账号 {user}")
-    except (urllib.error.HTTPError, urllib.error.URLError) as exc:
-        print(f"→ 账号体系未启用（{exc}），按无鉴权模式继续")
+    return {"X-User-Id": E2E_USER} if E2E_USER else {}
 
 
 def api_json(base: str, method: str, path: str, payload: Any = None, timeout: float = 180) -> Any:
@@ -248,7 +229,6 @@ def main(argv: list[str] | None = None) -> int:
             print("\n".join(run_log.read_text(encoding="utf-8").splitlines()[-25:]), file=sys.stderr)
             return 1
         print(f"  后端 {backend_url}")
-        ensure_login(backend_url)
 
         run_text = run_log.read_text(encoding="utf-8", errors="replace")
         health = api_json(backend_url, "GET", "/api/health")
@@ -295,7 +275,8 @@ def main(argv: list[str] | None = None) -> int:
         checker.check("会话没有被标成 degraded 降级", session.get("degradedFrom") in (None, ""),
                       str(session.get("degradedFrom")))
 
-        models_json = repo / "runtime" / "agents" / sid / "models.json" if sid else None
+        uid = E2E_USER.lower() or "local"  # 与 config.user_runtime 的 uid 规则一致
+        models_json = repo / "runtime" / "users" / uid / "agents" / sid / "models.json" if sid else None
         if models_json is None or not models_json.exists():
             checker.check("models.json 存在（pi 的唯一端点来源）", False, str(models_json))
         else:

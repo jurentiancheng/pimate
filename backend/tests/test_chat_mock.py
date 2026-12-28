@@ -118,13 +118,11 @@ def test_messages_endpoint_mirrors_sse(client):
     sid = client.post("/api/sessions", json={}).json()["sessionId"]
     chat_events(client, sid, "北京天气怎么样？")
     body = client.get(f"/api/sessions/{sid}/messages").json()
-    roles = [m["role"] for m in body["messages"]]
-    assert roles[0] == "user"
-    assert "tool" in roles
-    assert roles[-1] == "assistant"
-    tool_msg = next(m for m in body["messages"] if m["role"] == "tool")
-    assert tool_msg["server"] == "mock-weather"
-    assert tool_msg["tool"] == "get_weather"
+    # 本地也有库（SQLite）之后，messages 读库：user / assistant 各一条；
+    # 工具调用明细不在 messages 表，走 /detail 的 runs[].events
+    assert [m["role"] for m in body["messages"]] == ["user", "assistant"]
+    assert body["messages"][0]["content"] == "北京天气怎么样？"
+    assert body["messages"][1]["content"] == "北京当前21℃，晴。"
 
 
 def test_disabled_skill_disappears_from_session_ready(client):

@@ -188,3 +188,18 @@ def test_resume_falls_back_to_default_app_when_null(tmp_path: Path):
     reg = SessionRegistry(cfg, SkillService(cfg), McpService(cfg), _FakeDb(None), apps_svc)
     sess = asyncio.run(reg.get_for_user("s_RESTORE2", "u_test"))
     assert sess.app_id == "demo"  # 空 app_id 不许退化成「无 app」（能力全开）
+
+
+def test_user_runtime_dirs_are_private(tmp_path: Path):
+    """用户级目录 0700、文件 0600（docs/36 §4.4 / §9-9）。"""
+    import stat
+
+    cfg = _settings(tmp_path)
+    cfg.pi_bin = str(tmp_path / "no-such-pi")
+    rt = cfg.user_runtime("alice")
+    for d in (rt.root, rt.agents_dir, rt.pi_sessions_dir, rt.logs_dir):
+        assert stat.S_IMODE(d.stat().st_mode) == 0o700, d
+    sess = AgentSession("s_PERM1", cfg, SkillService(cfg), McpService(cfg), driver="mock", user_id="alice")
+    asyncio.run(sess.start())
+    assert stat.S_IMODE(sess.agent_dir.stat().st_mode) == 0o700
+    assert stat.S_IMODE((sess.agent_dir / "mcp.json").stat().st_mode) == 0o600

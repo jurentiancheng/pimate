@@ -190,7 +190,7 @@ def test_chat_routes_to_configured_real_endpoint(tmp_path: Path, monkeypatch: py
         sid = body["sessionId"]
 
         # models.json 是 pi 唯一的端点来源：这里打偏 = 请求打偏
-        models = json.loads((settings.agents_dir / sid / "models.json").read_text(encoding="utf-8"))
+        models = json.loads((settings.user_runtime("local").agents_dir / sid / "models.json").read_text(encoding="utf-8"))
         provider = models["providers"]["babelark"]
         assert provider["baseUrl"] == REAL_BASE_URL
         assert "127.0.0.1" not in provider["baseUrl"] and "8899" not in provider["baseUrl"]

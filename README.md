@@ -88,22 +88,24 @@ python3 scripts/verify_real_llm.py          # 22 项：起 dev.sh（真配置）
 
 ---
 
-### 账号与会话历史（PostgreSQL）
+### 身份与会话历史（SQLite / PostgreSQL）
 
-配了 `PG_DSN` 就启用账号体系：打开前端先登录/注册，会话与每轮的调用记录按用户隔离存在 PG 的
-`PG_SCHEMA`（默认 `agent_demo`）里，重启后仍可查、可续聊（pi 用 `--session-id` 恢复原生会话上下文）。
+身份由 `AUTH_MODE` 决定：`local` 单机免登录，`gateway` 由网关透传 `X-User-Id`（无内建账号体系，`/api/auth/*` 已移除）。
+会话与每轮的调用记录按用户隔离存储：`PG_DSN` 为空时用 SQLite（`MURRE_DB` 默认 `<runtime>/murre.db`），
+配了 `PG_DSN` 则存 PG 的 `PG_SCHEMA`（默认 `agent_demo`）；重启后仍可查、可续聊（pi 用 `--session-id` 恢复原生会话上下文）。
 
 ```bash
 # backend/.env（.gitignore 已覆盖，不要提交）
-PG_DSN=postgresql://user:pass@host:5432/dbname
+AUTH_MODE=local          # local 单机免登录 | gateway 由网关透传 X-User-Id
+PG_DSN=postgresql://user:***@host:5432/dbname
 PG_SCHEMA=agent_demo
 ```
 
-- 表结构由后端启动时自动建（`users / tokens / sessions / messages / runs / events`）
-- `ADMIN_USERNAMES=user1,user2`：只有这些人能改全局 MCP / 技能配置（MCP 的 stdio 配置带 `command`，写进去等于让后端起进程）；普通用户只读
-- 密码 scrypt 加盐，token 只存 sha256；接口统一 `Authorization: Bearer <token>`
-- 留空 `PG_DSN` = 单机模式（无登录、无历史），只用于离线和测试
-- 记录粒度：每轮（run）一条 + 工具调用（技能/MCP）与模型调用各若干条事件；落库前对 key、DSN 口令、Bearer 做正则脱敏
+- 表结构由后端启动时自动建（`sessions / messages / runs / events`）
+- `WRITE_USER_IDS=user1,user2`：gateway 下只有这些人能改全局 MCP / 技能配置（MCP 的 stdio 配置带 `command`，写进去等于让后端起进程）；`local` 恒可写
+- `GATEWAY_HMAC_SECRET` 配了才验 `X-Auth-Ts` / `X-Auth-Sign` 签名（只签 `uid+ts`）
+- 记录粒度：每轮（run）一条 + 工具调用（技能/MCP）与模型调用各若干条事件；落库前对 key、DSN 口令做正则脱敏
+- gateway 验收脚本：`E2E_USER=u1 bash scripts/e2e.sh`（把 `u1` 加进 `WRITE_USER_IDS` 才有写权限）
 
 ## 2. 端到端联调
 

@@ -10,19 +10,16 @@
 
 | 项 | 值 | 怎么自查 |
 |---|---|---|
-| 前端 | <http://127.0.0.1:5173> | 打开能看到登录页 |
+| 前端 | <http://127.0.0.1:5173> | 打开直接进 `/chat`（`AUTH_MODE=local` 免登录） |
 | 后端 | <http://127.0.0.1:8000>（`/api/health`、`/docs`） | `curl -s 127.0.0.1:8000/api/health` |
 | 真实端口来源 | `.dev-logs/endpoints.env` | 端口被占时脚本会自动往后挪，**以这个文件为准** |
 | 模型 | `babelark/deepseek-v4-1-flash-261017`，端点 `https://api.babelark.ai/v1`，`baseUrlSource=dotenv` | health 里 `model.mockEndpoint=false` 才算没走 mock |
-| PG | 启用，`project@100.100.152.98:35432`，schema `agent_demo` | health 里 `auth.enabled=true`、`auth.schema=agent_demo` |
+| PG | 启用，`project@100.100.152.98:35432`，schema `agent_demo` | health 里 `auth.mode=local`、`auth.schema=agent_demo` |
 | app 加载 | `demo`、`qingpu` | health 里 `apps={"count":2,"ids":["demo","qingpu"]}` |
 | 日志 | `.dev-logs/{backend,frontend}.log`；链路流水 `runtime/logs/<sessionId>.jsonl` | 出问题先看这两处 |
 
-账号（本次新建，可直接登录）：
-
-| 用户名 | 密码 | 说明 |
-|---|---|---|
-| `m1verify` | `MurreM1!2026` | 普通用户。`ADMIN_USERNAMES=supremind` 只有它能在技能/MCP 页做写操作；M1 的验证全是只读，不需要 admin |
+身份：`AUTH_MODE=local`（默认），无内建账号体系，免登录、免身份头（`/api/auth/*` 已移除）。
+下面的 curl 统一带 `-H "X-User-Id: m1verify"` 只是为将来 gateway 形态预演，local 下会被忽略。
 
 ---
 
@@ -36,7 +33,7 @@ curl -s http://127.0.0.1:8000/api/health | python3 -m json.tool
 
 - `status: "ok"`、`driver: "live"`、`effectiveDriver: "live"`
 - `model.baseUrl: "https://api.babelark.ai/v1"`、`model.mockEndpoint: false`
-- `auth.enabled: true`、`auth.schema: "agent_demo"`
+- `auth: {"mode": "local", "hmac": false, "schema": "agent_demo"}`
 - `apps: {"count": 2, "ids": ["demo", "qingpu"]}`
 - `skills: {"enabled": 1, "disabled": 0}`（只有 `calculator`）
 - `mcp: {"servers": 1, "connected": 1}`（`guanlang-kb`）
@@ -45,21 +42,13 @@ curl -s http://127.0.0.1:8000/api/health | python3 -m json.tool
 
 ## 2. 五件事逐条验证
 
-先拿 token，后面 curl 都用它：
-
-```bash
-TOKEN=$(curl -s -X POST http://127.0.0.1:8000/api/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"username":"m1verify","password":"MurreM1!2026"}' \
-  | python3 -c 'import json,sys;print(json.load(sys.stdin)["token"])')
-echo "$TOKEN" | cut -c1-12
-```
+`AUTH_MODE=local` 免登录，后面的 curl 直接带 `-H "X-User-Id: m1verify"` 即可（local 下忽略该头）。
 
 ### ① 控制台能选 app
 
 | 步骤 | 操作 | 应看到 |
 |---|---|---|
-| 1 | 浏览器打开 <http://127.0.0.1:5173/>，在登录页用 `m1verify` / `MurreM1!2026` 登录 | 进入 `/chat`，侧栏「Pi 智能体基座 / Demo 控制台」 |
+| 1 | 浏览器打开 <http://127.0.0.1:5173/> | 直接进入 `/chat`（免登录），侧栏「Pi 智能体基座 / Demo 控制台」 |
 | 2 | 看侧栏「业务系统」下拉 | 两个选项：`演示系统`、`青浦工地（占位）`（不是 `demo（未加载）`） |
 | 3 | 把下拉切到「青浦工地（占位）」 | 顶部弹提示「业务系统已切换 / 已切换到「青浦工地（占位）」系统，并新建了属于它的会话」；中间会话头的灰字变成 `s_xxxxxxxxxx · qingpu · 0 技能 · MCP 1` |
 | 4 | 再切回「演示系统」 | 同样提示，会话头 `… · demo · 1 技能 · MCP 1`；切 app **一定新建会话**，不会把老会话改 app |
@@ -67,7 +56,7 @@ echo "$TOKEN" | cut -c1-12
 对应接口（想核对数据就 curl）：
 
 ```bash
-curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/apps | python3 -m json.tool
+curl -s -H "X-User-Id: m1verify" http://127.0.0.1:8000/api/apps | python3 -m json.tool
 # items 里 demo / qingpu 各一条，都带 instructionsHash（12 位）
 ```
 
@@ -76,7 +65,7 @@ curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/apps | pytho
 ```bash
 # 建一个属于 qingpu 的会话
 curl -s -X POST http://127.0.0.1:8000/api/sessions \
-  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -H "X-User-Id: m1verify" -H 'Content-Type: application/json' \
   -d '{"title":"M1 手验-qingpu","appId":"qingpu"}' | python3 -m json.tool
 ```
 
@@ -138,7 +127,7 @@ shasum -a 256 apps/demo/AGENTS.md   | cut -c1-12   # 应输出 e8660b738377
 
 ```bash
 # 两个会话的 skills 集合必须「等于」各自声明，而不是「包含平台全部」
-curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/sessions/<sid> \
+curl -s -H "X-User-Id: m1verify" http://127.0.0.1:8000/api/sessions/<sid> \
   | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["appId"], [s["name"] for s in d["skills"]])'
 ```
 
@@ -169,7 +158,7 @@ git checkout -- apps/qingpu/app.yaml && rm -rf apps/qingpu/tools
 
 ```bash
 curl -s -X POST http://127.0.0.1:8000/api/sessions \
-  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -H "X-User-Id: m1verify" -H 'Content-Type: application/json' \
   -d '{"title":"M1 手验-不传appId"}' | python3 -m json.tool
 ```
 
@@ -201,5 +190,26 @@ sleep 2 && lsof -nP -iTCP:8000 -iTCP:5173 -sTCP:LISTEN   # 应无输出
    `PI_TOOLS=mcp__*` 没放开 `bash`，`calculator` 是 bash 脚本技能，模型能识别技能命令但跑不了脚本，回答会明说「没有命令执行工具」。`e2e.sh` 之所以 `skill_invoked` + 答案 `22` 都过，是因为它用 `--with-mock-model`。想手验「技能真执行」需临时给 `PI_TOOLS` 加 `bash` 再重启。
 2. **app 级 MCP 覆盖后，展示层仍报全局 server**（`medium`：误导，不影响执行）
    设了 `apps/<id>/tools/mcp.json` 的 app，会话实际没有该 MCP 工具，但 `session.mcpServers` / `GET /api/apps/<id>` 仍列出全局 `guanlang-kb` 且 `state: "error"`、`error: "pi mcp list 未返回该 server 的状态"`。根因在 `backend/app/pi/session.py:328` 的 `_query_mcp()` 用 `mcp_svc.list_config()`（全局）而探测的是本会话 agent-dir。修法：改成读本会话 agent-dir 的 `mcp.json`。
-3. **登录后 app 下拉是「demo（未加载）」，要刷新才正常**（`low`，本次已修）
+3. **登录后 app 下拉是「demo（未加载）」，要刷新才正常**（`low`，本次已修；历史问题：登录页已随账号体系移除）
    `frontend/src/App.tsx` 的 `listApps()` effect 依赖为空数组，登录前 401 后不再重试。已改成 `[token]` 且未登录时跳过，`npm --prefix frontend run typecheck` 通过，浏览器实测「退出→重新登录→下拉即有 demo/qingpu」。
+
+---
+
+## 5. 地址栏 uid 入口（docs/36 §4.6 / docs/39 §7-11，人工 1 步）
+
+> 只在 `AUTH_MODE=gateway` 下有意义（`local` 恒 `local`，uid 头被忽略）。起栈前先导出一个 gateway 配置：
+>
+> ```bash
+> AUTH_MODE=gateway WRITE_USER_IDS=e2e PI_TRUSTED_NETS=127.0.0.1/32 bash scripts/dev.sh
+> ```
+
+| 步骤 | 操作 | 应看到 |
+|---|---|---|
+| 1 | 浏览器打开 `http://127.0.0.1:5173/?uid=alice` | 直接进 `/chat`；**地址栏的 `?uid=alice` 消失**（`history.replaceState`）；侧栏「身份」显示 `uid：alice` |
+| 2 | DevTools → Network，刷新页面看 `GET /api/sessions` | 请求头带 `X-User-Id: alice`，响应 200，列表里只有 alice 的会话 |
+| 3 | 同一窗口新开一个标签页，打开 `http://127.0.0.1:5173/?uid=bob` | 这个标签页是 bob（会话列表为空、新建的会话 `sessions.user_id='bob'`）；**两个标签页互不可见**（uid 存 sessionStorage，不串） |
+| 4 | 把地址栏改成 `?uid=../etc` 再回车 | 顶部红色横幅「地址栏 uid 非法：…」；**不发带身份的请求**（Network 里 `/api/sessions` 不带 `X-User-Id` → 401）；`runtime/users/` 下不新增目录 |
+| 5 | 打开 `http://127.0.0.1:5173/`（不带 uid，且 storage 已清） | 顶部横幅「未带身份：请在地址栏附带 ?uid=… 进入」；**不是空白页** |
+| 6 | `curl -s -o /dev/null -w '%{http_code}' -H 'X-User-Id: alice' http://127.0.0.1:8000/api/sessions` | `200`（控制台免 HMAC）；同一请求打 `/openapi/v1/sessions` → `401 GATEWAY_SIG_INVALID`（`/openapi/v1` 才验签） |
+
+截图建议存 `docs/e2e/uid-entry-<日期>.png`（`.png` 跟踪入库，`.log` 已在 `.gitignore` 里排除）。

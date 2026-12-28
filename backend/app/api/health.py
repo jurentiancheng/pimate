@@ -86,7 +86,8 @@ async def health(request: Request) -> dict[str, Any]:
         },
         "sessions": sessions,
         "auth": {
-            "enabled": state.auth is not None,
+            "mode": settings.auth_mode,
+            "hmac": bool(settings.gateway_hmac_secret),
             "schema": settings.pg_schema if settings.pg_dsn else None,
         },
         "skills": {"enabled": len(names["enabled"]), "disabled": len(names["disabled"])},

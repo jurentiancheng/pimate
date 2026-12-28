@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """M1 验收断言（A1–A8）：`apps/<id>/` 真的成了一等实体。
 
-只用标准库发 HTTP/SSE；A8 需要 psycopg2（后端 requirements 已有）核库。
+只用标准库发 HTTP/SSE；A8 核库：--store pg 需要 psycopg2（后端 requirements 已有），
+--store sqlite 用标准库 sqlite3 直读本地库（默认 runtime/murre.db，或 MURRE_DB）。
 用法：
     python3 backend/tools/accept_chain.py --app qingpu
     python3 backend/tools/accept_chain.py --app demo --base http://127.0.0.1:5173
+    python3 backend/tools/accept_chain.py --app demo --store sqlite
     python3 backend/tools/accept_chain.py --app qingpu --skip-mutate   # 不改 AGENTS.md
 退出码 0 = 全部断言通过。
 """
@@ -21,7 +23,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 CHECKS: list[tuple[str, bool, str]] = []
-TOKEN = ""
+# 身份走网关头（账号体系已移除，docs/36 §4）：local 模式被忽略，gateway 模式必须带
+USER = (os.environ.get("E2E_USER") or "local").strip().lower()
 
 
 def check(name: str, ok: bool, detail: str = "") -> bool:
@@ -40,7 +43,7 @@ def http(base: str, method: str, path: str, body: dict | None = None, timeout: i
         base.rstrip("/") + path,
         data=data,
         method=method,
-        headers={"Content-Type": "application/json", **({"Authorization": f"Bearer {TOKEN}"} if TOKEN else {})},
+        headers={"Content-Type": "application/json", "X-User-Id": USER},
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -55,22 +58,6 @@ def json_of(base: str, method: str, path: str, body: dict | None = None, timeout
         return status, json.loads(raw or b"{}")
     except json.JSONDecodeError:
         return status, {"_raw": raw.decode("utf-8", "replace")[:400]}
-
-
-def login(base: str) -> None:
-    """配了 PG_DSN 时所有请求要带 token；单机模式跳过。"""
-    global TOKEN
-    user = os.environ.get("E2E_USERNAME", "e2e_admin")
-    pw = os.environ.get("E2E_PASSWORD", "e2e-pw-123456")
-    status, payload = json_of(base, "POST", "/api/auth/login", {"username": user, "password": pw})
-    if status != 200:
-        status, payload = json_of(base, "POST", "/api/auth/register", {"username": user, "password": pw})
-    if status in (200, 201) and payload.get("token"):
-        TOKEN = payload["token"]
-        return
-    if status == 503 and (payload.get("error") or {}).get("code") == "AUTH_DISABLED":
-        return
-    raise SystemExit(f"验收账号登录/注册失败 status={status} body={payload}")
 
 
 def chat(base: str, session_id: str, message: str, timeout: int = 180) -> list[tuple[str, dict]]:
@@ -128,8 +115,47 @@ def session_skills(base: str, sid: str) -> set[str]:
     return {s.get("name") for s in body.get("skills") or []}
 
 
-def db_app_id(sid: str) -> tuple[str | None, str]:
-    """A8：直接核库（不是看接口返回）。无 DSN 返回 (None, 原因)。"""
+def _env_file_value(key: str) -> str:
+    env_file = REPO / "backend" / ".env"
+    if not env_file.exists():
+        return ""
+    for line in env_file.read_text(encoding="utf-8").splitlines():
+        k, _, val = line.partition("=")
+        if k.strip() == key:
+            return val.strip()
+    return ""
+
+
+def _sqlite_path(runtime_dir: str) -> Path:
+    """与 Settings.sqlite_path 同口径：MURRE_DB > backend/.env MURRE_DB > <runtime>/murre.db。"""
+    raw = os.environ.get("MURRE_DB", "").strip() or _env_file_value("MURRE_DB")
+    if raw:
+        p = Path(raw).expanduser()
+        return p if p.is_absolute() else (REPO / p)
+    return Path(runtime_dir) / "murre.db"
+
+
+def db_app_id(sid: str, store: str, runtime_dir: str) -> tuple[dict | None, str]:
+    """A8：直接核库（不是看接口返回）：sessions.app_id / user_id / message_count。
+
+    返回 (row_dict, why)；why 非空表示跳过（未配置库）。
+    """
+    if store == "sqlite":
+        import sqlite3
+
+        path = _sqlite_path(runtime_dir)
+        if not path.is_file():
+            return None, f"SQLite 库不存在：{path}"
+        conn = sqlite3.connect(str(path), timeout=5)
+        conn.row_factory = sqlite3.Row
+        try:
+            row = conn.execute(
+                "select app_id, user_id, message_count from sessions where id = ?", (sid,)
+            ).fetchone()
+        finally:
+            conn.close()
+        return (dict(row) if row else None), ""
+
     dsn = os.environ.get("PG_DSN", "")
     schema = os.environ.get("PG_SCHEMA", "")
     env_file = REPO / "backend" / ".env"
@@ -147,11 +173,16 @@ def db_app_id(sid: str) -> tuple[str | None, str]:
     conn = psycopg2.connect(dsn, connect_timeout=8)
     try:
         with conn.cursor() as cur:
-            cur.execute(f"select app_id from {schema or 'agent_demo'}.sessions where id = %s", (sid,))
+            cur.execute(
+                f"select app_id, user_id, message_count from {schema or 'agent_demo'}.sessions where id = %s",
+                (sid,),
+            )
             row = cur.fetchone()
     finally:
         conn.close()
-    return (row[0] if row else None), ""
+    if not row:
+        return None, ""
+    return {"app_id": row[0], "user_id": row[1], "message_count": row[2]}, ""
 
 
 def main() -> int:
@@ -161,11 +192,11 @@ def main() -> int:
     parser.add_argument("--apps-dir", default=str(REPO / "apps"))
     parser.add_argument("--runtime-dir", default=str(REPO / "runtime"))
     parser.add_argument("--skip-mutate", action="store_true")
+    parser.add_argument("--store", choices=["pg", "sqlite"], default=os.environ.get("ACCEPT_STORE") or "pg")
     parser.add_argument("--timeout", type=int, default=180)
     args = parser.parse_args()
     base, app_id = args.base, args.app
     print(f"M1 验收 app={app_id} base={base}")
-    login(base)
 
     created: list[str] = []
     try:
@@ -249,7 +280,7 @@ def main() -> int:
 
         # ---------------------------------------------------------------- A7
         agents = Path(args.apps_dir) / app_id / "AGENTS.md"
-        copy_path = Path(args.runtime_dir) / "agents" / sid / "AGENTS.md"
+        copy_path = Path(args.runtime_dir) / "users" / USER / "agents" / sid / "AGENTS.md"
         if args.skip_mutate:
             skip("A7 指令真进 prompt", "--skip-mutate")
         elif not agents.is_file():
@@ -272,11 +303,21 @@ def main() -> int:
             )
 
         # ---------------------------------------------------------------- A8
-        actual, why = db_app_id(sid)
+        row, why = db_app_id(sid, args.store, args.runtime_dir)
         if why:
             skip("A8 库落库", why)
         else:
-            check("A8 库落库", actual == app_id, f"sessions.app_id 实际={actual!r} 期望={app_id!r}")
+            actual = row or {}
+            ok = (
+                actual.get("app_id") == app_id
+                and actual.get("user_id") == USER
+                and int(actual.get("message_count") or 0) >= 2
+            )
+            check(
+                f"A8 库落库（{args.store}）",
+                ok,
+                f"sessions 实际={actual} 期望 app_id={app_id!r} user_id={USER!r} message_count>=2",
+            )
     finally:
         for sid in created:
             try:

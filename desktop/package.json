@@ -1,0 +1,14 @@
+{
+  "name": "murre-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Murre Desktop 壳（Electron + FastAPI sidecar）",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "electron": "^40.10.3"
+  }
+}

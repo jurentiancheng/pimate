@@ -9,11 +9,11 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
 
-from .deps import optional_user
+from .deps import current_user
 
 router = APIRouter(tags=["apps"])
 
-User = Annotated[dict[str, Any] | None, Depends(optional_user)]
+User = Annotated[str, Depends(current_user)]
 
 
 @router.get("/apps")
