@@ -53,6 +53,7 @@ class McpService:
         path = self.settings.mcp_config_path
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        path.chmod(0o600)  # 可能含 MCP 凭据
         self.invalidate_cache()
 
     def ensure_defaults(self) -> None:
@@ -190,13 +191,13 @@ class McpService:
         app 声明了 `mcp` 文件就用该文件（app 覆盖），否则用全局 runtime/mcp.json。
         """
         agent_dir.mkdir(parents=True, exist_ok=True)
+        dest = agent_dir / "mcp.json"
         if app is not None and app.mcp_path is not None:
-            (agent_dir / "mcp.json").write_text(app.mcp_path.read_text(encoding="utf-8"), encoding="utf-8")
-            return
-        cfg = self.load_config()
-        (agent_dir / "mcp.json").write_text(
-            json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
+            dest.write_text(app.mcp_path.read_text(encoding="utf-8"), encoding="utf-8")
+        else:
+            cfg = self.load_config()
+            dest.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        dest.chmod(0o600)  # 用户级文件，可能含 MCP 凭据
 
     # --------------------------------------------------------------- 真实状态查询
     async def probe(self, agent_dir: Path, *, ttl: float = 3.0, force: bool = False) -> dict[str, Any]:

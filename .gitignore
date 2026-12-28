@@ -22,5 +22,11 @@ node_modules/
 .dev-logs/
 .dev-logs.*/
 
+# sidecar 打包产物（scripts/build_sidecar.sh 输出到 dist/）
+/dist/
+
+# 验收脚本产物（docs/e2e 下的 accept-*.log；截图 .png 仍跟踪、入库当证据）
+docs/e2e/**/*.log
+
 # macOS
 .DS_Store

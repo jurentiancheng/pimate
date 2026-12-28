@@ -18,8 +18,8 @@ export interface Health {
   sessions?: { active?: number; busy?: number };
   skills?: { enabled?: number; disabled?: number };
   mcp?: { servers?: number; connected?: number };
-  /** 后端是否启用了账号体系（未配 PG_DSN 时为 false，单机模式免登录） */
-  auth?: { enabled?: boolean; schema?: string | null };
+  /** 身份来源由后端 AUTH_MODE 决定：local 恒 local，gateway 认 X-User-Id */
+  auth?: { mode?: 'local' | 'gateway'; hmac?: boolean; schema?: string | null };
 }
 
 export interface SessionSkillRef {
@@ -106,19 +106,6 @@ export interface ChatEvent {
   seq: number;
   runId?: string;
   [key: string]: unknown;
-}
-
-export interface AuthUser {
-  id: string;
-  username: string;
-  displayName: string;
-  createdAt?: string | null;
-}
-
-export interface AuthResult {
-  token: string;
-  user: AuthUser;
-  expiresInSec: number;
 }
 
 /** 会话列表项（来自 PG，重启后仍在） */

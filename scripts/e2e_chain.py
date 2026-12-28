@@ -24,8 +24,9 @@ import urllib.error
 import urllib.request
 
 CHECKS: list[tuple[str, bool, str]] = []
-# 后端启用账号体系时（配了 PG_DSN），所有请求都要带 token
-TOKEN: str = ""
+# gateway 验收：E2E_USER 非空时注入 X-User-Id；未设不带头，走 local
+E2E_USER = os.environ.get("E2E_USER", "").strip()
+AUTH_HEADERS = {"X-User-Id": E2E_USER} if E2E_USER else {}
 
 
 def check(name: str, ok: bool, detail: str = "") -> bool:
@@ -41,10 +42,7 @@ def http(base: str, method: str, path: str, body: dict | None = None, timeout: i
         base.rstrip("/") + path,
         data=data,
         method=method,
-        headers={
-            "Content-Type": "application/json",
-            **({"Authorization": f"Bearer {TOKEN}"} if TOKEN else {}),
-        },
+        headers={"Content-Type": "application/json", **AUTH_HEADERS},
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -53,38 +51,13 @@ def http(base: str, method: str, path: str, body: dict | None = None, timeout: i
         return exc.code, exc.read()
 
 
-E2E_USER = os.environ.get("E2E_USERNAME", "e2e_admin")
-E2E_PW = os.environ.get("E2E_PASSWORD", "e2e-pw-123456")
-
-
-def login(base: str) -> None:
-    """拿验收账号 token：先登录（可复用），没有就注册。单机模式无账号体系时跳过。"""
-    global TOKEN
-    status, payload = json_of(base, "POST", "/api/auth/login",
-                              {"username": E2E_USER, "password": E2E_PW})
-    if status != 200:
-        status, payload = json_of(base, "POST", "/api/auth/register",
-                                  {"username": E2E_USER, "password": E2E_PW})
-    if status in (200, 201) and payload.get("token"):
-        TOKEN = payload["token"]
-        print(f"→ 已登录验收账号 {E2E_USER}")
-        return
-    code = (payload.get("error") or {}).get("code")
-    if status == 503 and code == "AUTH_DISABLED":
-        print("→ 账号体系未启用，按无鉴权模式继续")
-        return
-    raise SystemExit(f"验收账号 {E2E_USER} 登录/注册失败 status={status} body={payload}")
-
-
 def require_write_access(base: str) -> None:
-    """技能/MCP 的写操作只对管理员开放，没权限就别跑后面的启停断言（否则 8 条假失败）。"""
-    if not TOKEN:
-        return
+    """全局技能/MCP 写操作在 gateway 下只对 WRITE_USER_IDS 开放，没权限就别跑后面的启停断言（否则 8 条假失败）。"""
     status, payload = json_of(base, "PATCH", "/api/skills/calculator", {"enabled": True})
     if status == 403:
         raise SystemExit(
-            f"验收账号 {E2E_USER} 没有全局配置写权限：把它加进后端 ADMIN_USERNAMES"
-            f"（或用 E2E_USERNAME/E2E_PASSWORD 指定管理员账号）后重跑。status={status}"
+            f"验收身份 {E2E_USER or 'local'} 没有全局配置写权限：把 E2E_USER 加进后端 WRITE_USER_IDS"
+            f"（gateway 形态）后重跑。status={status}"
         )
     if status != 200:
         raise SystemExit(f"写权限探测失败 status={status} body={payload}")
@@ -167,8 +140,7 @@ def main() -> int:
     args = parser.parse_args()
     base = args.base
     started = time.time()
-    print(f"端到端联调用例 base={base}")
-    login(base)
+    print(f"端到端联调用例 base={base}" + (f"（X-User-Id: {E2E_USER}）" if E2E_USER else ""))
     require_write_access(base)
 
     session_id = None

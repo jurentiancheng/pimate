@@ -14,26 +14,9 @@ import psycopg2.extras
 import psycopg2.pool
 
 DDL = """
-create table if not exists users (
-    id            text primary key,
-    username      text unique not null,
-    display_name  text not null default '',
-    pw_salt       text not null,
-    pw_hash       text not null,
-    created_at    timestamptz not null default now()
-);
-
-create table if not exists tokens (
-    token_hash  text primary key,
-    user_id     text not null references users(id) on delete cascade,
-    created_at  timestamptz not null default now(),
-    expires_at  timestamptz not null
-);
-create index if not exists idx_tokens_user on tokens(user_id);
-
 create table if not exists sessions (
     id             text primary key,
-    user_id        text not null references users(id) on delete cascade,
+    user_id        text not null,
     title          text not null default '新会话',
     app_id         text not null default 'demo',
     tenant_id      text,
@@ -42,6 +25,7 @@ create table if not exists sessions (
     message_count  int not null default 0
 );
 -- 索引建在 _init_sync 里：老库要先补 app_id 列，DDL 里直接建会因缺列失败
+-- users / tokens 已随账号体系移除（docs/36 Q6）：_init_sync 会 drop 老库里的这两张表
 
 create table if not exists messages (
     id          bigserial primary key,
@@ -103,6 +87,10 @@ class Database:
                 cur.execute(f"create schema if not exists {self.schema}")
                 cur.execute(f"set search_path to {self.schema}")
                 cur.execute(DDL)
+                # 账号体系已移除（docs/36 Q6）：先摘外键，再按依赖顺序 drop 两张表；老会话的 user_id 原样保留
+                cur.execute("alter table sessions drop constraint if exists sessions_user_id_fkey")
+                cur.execute("drop table if exists tokens")
+                cur.execute("drop table if exists users")
                 # 老库补列：create table if not exists 不会给已存在的表加列
                 cur.execute(
                     "select 1 from information_schema.columns"

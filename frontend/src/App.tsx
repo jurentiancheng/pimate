@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import * as api from './api';
-import { Badge, Spinner } from './components/ui';
+import * as identity from './identity';
+import { Badge, Notice } from './components/ui';
 import { ChatIcon, LogoMark, PlugIcon, SkillIcon } from './components/icons';
 import ChatPage from './pages/ChatPage';
-import LoginPage from './pages/LoginPage';
 import SkillsPage from './pages/SkillsPage';
 import McpPage from './pages/McpPage';
-import type { AppItem, AuthUser, Health } from './types';
+import type { AppItem, Health } from './types';
 
 const NAV = [
   { to: '/chat', label: '智能体', icon: <ChatIcon /> },
@@ -18,10 +18,13 @@ const NAV = [
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
-  const [token, setTokenState] = useState(api.getToken());
-  const [user, setUser] = useState<AuthUser | null>(null);
+  const [unauthorized, setUnauthorized] = useState(false);
+  // 地址栏 uid（docs/36 §4.6）：main.tsx 渲染前已写进 sessionStorage；非法时记下原始值用于横幅
+  const [uid] = useState<string | null>(() => identity.currentUid());
+  const [uidIssue] = useState<string | null>(() => identity.uidRejection());
   // 当前业务系统（决策 5：控制台形态）；切换 = 换一个系统的会话，存 localStorage
   const [apps, setApps] = useState<AppItem[]>([]);
+  const [appsError, setAppsError] = useState<string | null>(null);
   const [appId, setAppIdState] = useState(() => localStorage.getItem('murre.appId') || 'demo');
 
   const setAppId = useCallback((id: string) => {
@@ -33,9 +36,11 @@ export default function App() {
     try {
       setHealth(await api.getHealth());
       setHealthError(null);
+      setUnauthorized(false);
     } catch (e) {
       setHealth(null);
       setHealthError((e as Error).message);
+      setUnauthorized((e as api.ApiError)?.code === 'UNAUTHORIZED');
     }
   }, []);
 
@@ -45,66 +50,27 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [loadHealth]);
 
-  // 业务系统清单：拿到 token 后拉（GET /api/apps 要鉴权，登录前拉会 401 且不再重试）
+  const authMode = health?.auth?.mode;
+
+  // 业务系统清单：身份模式确定后再拉（gateway 下缺 X-User-Id 会 401，等 health 通了自然重试）
   useEffect(() => {
-    if (!token) return;
+    if (!authMode) return;
     void api
       .listApps()
-      .then((res) => setApps(res.items ?? []))
-      .catch(() => setApps([]));
-  }, [token]);
+      .then((res) => {
+        setApps(res.items ?? []);
+        setAppsError(null);
+      })
+      .catch((e) => {
+        // 401 不再吞成空列表（docs/39 §2.2）：页面要能说清「缺身份」而不是空白下拉
+        setApps([]);
+        setAppsError((e as Error).message);
+      });
+  }, [authMode]);
 
   useEffect(() => {
     if (apps.length && !apps.some((a) => a.id === appId)) setAppId(apps[0].id);
   }, [apps, appId, setAppId]);
-
-  // 任意接口返回 401 → 清 token 回登录页
-  useEffect(() => {
-    api.setUnauthorizedHandler(() => {
-      api.clearToken();
-      setUser(null);
-      setTokenState('');
-    });
-    return () => api.setUnauthorizedHandler(null);
-  }, []);
-
-  useEffect(() => {
-    if (!token) return;
-    let cancelled = false;
-    void api
-      .me()
-      .then((res) => {
-        if (!cancelled) setUser(res.user);
-      })
-      .catch((e) => {
-        if (cancelled) return;
-        // 只有明确的鉴权失败才清 token；断网 / 5xx 不该把已登录用户踢回登录页
-        if ((e as api.ApiError)?.code === 'UNAUTHORIZED') {
-          api.clearToken();
-          setUser(null);
-          setTokenState('');
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [token]);
-
-  // health 没返回前不要假设需要登录，否则单机模式（auth.enabled=false）会闪一下登录页
-  const authRequired = health?.auth?.enabled === true;
-  const loggedIn = !authRequired || Boolean(token);
-  const authPending = health === null && !healthError;
-
-  const logout = async () => {
-    try {
-      await api.logout();
-    } catch {
-      /* 退出接口失败也照清本地 */
-    }
-    api.clearToken();
-    setUser(null);
-    setTokenState('');
-  };
 
   const statusTone = healthError ? 'error' : health?.status === 'ok' ? 'ok' : 'warn';
   const statusText = healthError
@@ -115,17 +81,20 @@ export default function App() {
         ? '降级（mock）'
         : '未知';
 
-  if (authPending) {
-    return (
-      <div className="login-wrap">
-        <Spinner label="连接后端" />
-      </div>
-    );
-  }
+  const identityText =
+    authMode === 'local' ? '本地模式（local）' : authMode === 'gateway' ? (uid ? `uid：${uid}` : '未带身份') : '—';
 
-  if (!loggedIn) {
-    return <LoginPage onDone={() => setTokenState(api.getToken())} />;
-  }
+  // 顶部横幅优先级：身份问题 > 健康检查失败 > 业务系统清单失败
+  const banner =
+    uidIssue !== null
+      ? { title: '地址栏 uid 非法', body: `「${uidIssue}」不是合法用户标识：需小写字母或数字开头，只用 a-z0-9._@-，最长 64 位` }
+      : authMode === 'gateway' && !uid
+        ? { title: '未带身份', body: '请在地址栏附带 ?uid=<用户标识> 进入（或由网关透传 X-User-Id）' }
+        : healthError
+          ? { title: '后端未连通', body: unauthorized ? '后端要求 X-User-Id（AUTH_MODE=gateway）' : healthError }
+          : appsError
+            ? { title: '业务系统清单加载失败', body: appsError }
+            : null;
 
   return (
     <div className="app">
@@ -184,6 +153,10 @@ export default function App() {
           </div>
           <dl className="status-list">
             <div className="status-row">
+              <dt>身份</dt>
+              <dd>{identityText}</dd>
+            </div>
+            <div className="status-row">
               <dt>模型</dt>
               <dd className="ellipsis" title={health?.model ? `${health.model.provider}/${health.model.id}` : ''}>
                 {health?.model ? `${health.model.provider}/${health.model.id}` : '—'}
@@ -221,25 +194,16 @@ export default function App() {
             ) : null}
           </div>
         </div>
-
-        {authRequired ? (
-          <div className="user-card">
-            <span className="avatar">{(user?.displayName ?? '?').slice(0, 1).toUpperCase()}</span>
-            <div className="user-meta">
-              <div className="user-name ellipsis">{user?.displayName ?? '未登录'}</div>
-              <div className="user-sub mono ellipsis">@{user?.username ?? '—'}</div>
-            </div>
-            <button type="button" className="btn btn-link" onClick={() => void logout()}>
-              退出
-            </button>
-          </div>
-        ) : null}
       </aside>
 
       <main className="main">
+        {banner ? (
+          <Notice tone="error" title={banner.title}>
+            {banner.body}
+          </Notice>
+        ) : null}
         <Routes>
           <Route path="/" element={<Navigate to="/chat" replace />} />
-          <Route path="/login" element={<Navigate to="/chat" replace />} />
           <Route path="/chat" element={<ChatPage appId={appId} apps={apps} />} />
           <Route path="/skills" element={<SkillsPage />} />
           <Route path="/mcp" element={<McpPage />} />

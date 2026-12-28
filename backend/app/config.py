@@ -135,6 +135,16 @@ def _resolve_pi_bin(configured: str) -> str | None:
     return shutil.which("pi")
 
 
+@dataclass(frozen=True)
+class UserRuntime:
+    """用户级磁盘目录（docs/36 §4.4）：agents/<sid>、pi-sessions、logs 三段。"""
+
+    root: Path
+    agents_dir: Path
+    pi_sessions_dir: Path
+    logs_dir: Path
+
+
 @dataclass
 class Settings:
     """服务配置。测试里直接构造本对象即可，不需要环境变量。"""
@@ -184,12 +194,55 @@ class Settings:
     # 用户与会话历史库（PostgreSQL）。DSN 里带口令，只放 .env，不提交
     pg_dsn: str = ""
     pg_schema: str = "agent_demo"
-    # 管理员用户名（逗号分隔）：只有他们能改全局 MCP / 技能配置。
-    # 全局配置是共享的，写入等于给所有会话换工具，不能让任意注册用户动。
-    admin_usernames: tuple[str, ...] = ()
+    # PG_DSN 为空时的本地库（SQLite WAL）；None = 默认 runtime_dir/murre.db
+    sqlite_path: Path | None = None
 
-    def is_admin(self, username: str | None) -> bool:
-        return bool(username) and username.strip().lower() in self.admin_usernames
+    # 身份：local（Desktop/单机，uid 恒 "local"）/ gateway（网关透传 X-User-Id）
+    auth_mode: str = "local"
+    # gateway 下可选 HMAC 验签：签名串 "uid\n<ts>"，±300s；留空 = 只信内网头
+    gateway_hmac_secret: str = ""
+    # gateway 下可写全局技能/MCP 的 user id 白名单；留空 = gateway 全禁写（local 恒可写）
+    write_user_ids: tuple[str, ...] = ()
+    # gateway 下 /api/* 控制台的受信来源（CIDR），其他来源一律 404。默认仅回环
+    trusted_nets: tuple[str, ...] = ("127.0.0.1/32", "::1/128")
+    # Host 头白名单（local 防 DNS rebinding）；testserver 是 FastAPI TestClient 的默认 Host
+    allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1", "::1", "testserver")
+    # local 只放 Electron 壳的源（desktop/main.js 用 app://bundle）；dev 走 vite 同源代理，不需要 CORS
+    cors_origins: tuple[str, ...] = ("app://murre", "app://bundle")
+
+    def __post_init__(self) -> None:
+        if self.auth_mode not in {"local", "gateway"}:
+            raise ValueError(f"AUTH_MODE 只能是 local 或 gateway，当前值：{self.auth_mode!r}")
+        if self.sqlite_path is None:
+            self.sqlite_path = self.runtime_dir / "murre.db"
+
+    def is_writer(self, user_id: str | None) -> bool:
+        """全局配置写权限：local 恒可写；gateway 只认白名单。"""
+        if self.auth_mode == "local":
+            return True
+        return bool(user_id) and user_id in self.write_user_ids
+
+    def user_runtime(self, user_id: str | None) -> UserRuntime:
+        """用户级磁盘路径的唯一生成点（docs/36 §4.4）。
+
+        空 uid 回落 "local"：直接构造 AgentSession 不传 user_id 的调用方（单测）与 local 形态同路。
+        """
+        uid = (user_id or "").strip().lower() or "local"
+        root = self.runtime_dir / "users" / uid
+        rt = UserRuntime(
+            root=root,
+            agents_dir=root / "agents",
+            pi_sessions_dir=root / "pi-sessions",
+            logs_dir=root / "logs",
+        )
+        # 用户级目录 0700（docs/36 §4.4 / §9-9）：含用户原文，跨用户不可读
+        for d in (rt.root, rt.agents_dir, rt.pi_sessions_dir, rt.logs_dir):
+            d.mkdir(parents=True, exist_ok=True)
+            try:
+                d.chmod(0o700)
+            except OSError:
+                pass
+        return rt
 
     @property
     def skills_dir(self) -> Path:
@@ -262,10 +315,8 @@ class Settings:
             self.apps_dir,
             self.skills_dir,
             self.skills_disabled_dir,
-            self.agents_dir,
-            self.logs_dir,
             self.probe_agent_dir,
-            self.pi_sessions_dir,
+            self.sqlite_path.parent,
         ):
             d.mkdir(parents=True, exist_ok=True)
 
@@ -299,8 +350,22 @@ class Settings:
             session_cwd=_env("PI_SESSION_CWD", ""),
             pg_dsn=_env("PG_DSN", ""),
             pg_schema=_env("PG_SCHEMA", "agent_demo"),
-            admin_usernames=tuple(
-                u.strip().lower() for u in _env("ADMIN_USERNAMES", "").split(",") if u.strip()
+            sqlite_path=Path(_env("MURRE_DB")).expanduser() if _env("MURRE_DB") else None,
+            auth_mode=_env("AUTH_MODE", "local").strip().lower() or "local",
+            gateway_hmac_secret=_env("GATEWAY_HMAC_SECRET", ""),
+            write_user_ids=tuple(
+                u.strip().lower() for u in _env("WRITE_USER_IDS", "").split(",") if u.strip()
+            ),
+            trusted_nets=tuple(
+                n.strip() for n in _env("PI_TRUSTED_NETS", "127.0.0.1/32,::1/128").split(",") if n.strip()
+            ),
+            allowed_hosts=tuple(
+                h.strip().lower()
+                for h in _env("PI_ALLOWED_HOSTS", "localhost,127.0.0.1,::1,testserver").split(",")
+                if h.strip()
+            ),
+            cors_origins=tuple(
+                o.strip() for o in _env("PI_CORS_ORIGINS", "app://murre,app://bundle").split(",") if o.strip()
             ),
         )
 

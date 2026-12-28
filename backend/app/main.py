@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import sys
+import time
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -14,14 +16,15 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from .api import auth as auth_api
 from .api import apps as apps_api
-from .api import chat, health, mcp, sessions, skills
+from .api import chat, health, mcp, openapi, sessions, skills
+from .api.deps import client_ip, hostname_of, is_trusted_source
+from .api.openapi import OpenApiLimiter
 from .config import Settings, get_settings
 from .db import Database
+from .db_sqlite import SqliteDatabase
 from .errors import ApiError
 from .services.apps import AppService
-from .services.auth import AuthService
 from .services.mcp import McpService
 from .services.sessions import SessionRegistry
 from .services.skills import SkillService
@@ -47,19 +50,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     skills_svc = SkillService(settings)
     mcp_svc = McpService(settings)
     apps_svc = AppService(settings)
-    # 没配 PG_DSN 时退化为单机模式（无用户/无历史），配了就必须连得上
-    db = Database(settings.pg_dsn, settings.pg_schema) if settings.pg_dsn else None
-    auth_svc = AuthService(db) if db is not None else None
+    # PG_DSN 非空 → PostgreSQL；否则本地 SQLite（docs/36 §5.1，替掉旧的 db=None 退化）
+    db: Database | SqliteDatabase = (
+        Database(settings.pg_dsn, settings.pg_schema)
+        if settings.pg_dsn
+        else SqliteDatabase(settings.sqlite_path)
+    )
     registry = SessionRegistry(settings, skills_svc, mcp_svc, db, apps_svc)
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
         settings.ensure_dirs()
-        if db is not None:
-            try:
-                await db.init()
-            except Exception as exc:  # noqa: BLE001 - 起不来就别假装能登录
-                raise RuntimeError(f"连接 PostgreSQL 失败（PG_DSN / schema {settings.pg_schema}）：{exc}") from exc
+        try:
+            await db.init()
+        except Exception as exc:  # noqa: BLE001 - 起不来就别假装能登录
+            target = f"PostgreSQL（PG_DSN / schema {settings.pg_schema}）" if settings.pg_dsn else str(settings.sqlite_path)
+            raise RuntimeError(f"连接数据库失败：{target}：{exc}") from exc
+        # 上次进程没来得及收尾的 run 标 interrupted（docs/36 §3.4，P2-8；单副本假设 = 决策 8）
+        try:
+            await db.execute(
+                "update runs set ended_at = now(), stop_reason = 'interrupted' where ended_at is null"
+            )
+        except Exception as exc:  # noqa: BLE001 - 记账失败不该拦住启动
+            print(f"[warn] 未收尾 run 标记失败：{exc}", file=sys.stderr)
         # 首次启动播种内置技能与默认 MCP Server
         skills_svc.ensure_builtins()
         mcp_svc.ensure_defaults()
@@ -75,10 +88,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             with contextlib.suppress(asyncio.CancelledError):
                 await reaper
             await registry.close_all()
-            if db is not None:
-                # 连接池必须显式释放：反复 create_app()（测试/热重载）会累积连接打满 PG
-                with contextlib.suppress(Exception):
-                    db.close()
+            # 连接池/连接必须显式释放：反复 create_app()（测试/热重载）会累积连接打满 PG
+            with contextlib.suppress(Exception):
+                db.close()
 
     app = FastAPI(
         title="Pi Agent Backend",
@@ -91,19 +103,50 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.mcp_svc = mcp_svc
     app.state.registry = registry
     app.state.db = db
-    app.state.auth = auth_svc
     app.state.apps = apps_svc
+    app.state.openapi_limiter = OpenApiLimiter()
+
+    # 请求面安全（docs/36 §3.3 / §4.3）：
+    # - Host 白名单：防 DNS rebinding（local 无鉴权面尤其重要）
+    # - gateway 下 /api/* 只对受信来源开放（控制台是内网工具），其他来源回 404 不暴露存在
+    @app.middleware("http")
+    async def _request_guard(request: Request, call_next):
+        if hostname_of(request.headers.get("host", "")) not in settings.allowed_hosts:
+            return JSONResponse(
+                status_code=404,
+                content={"error": {"code": "NOT_FOUND", "message": "Not Found", "retryable": False}},
+            )
+        path = request.url.path
+        if settings.auth_mode == "gateway" and path.startswith("/api/"):
+            if not is_trusted_source(client_ip(request), settings.trusted_nets):
+                return JSONResponse(
+                    status_code=404,
+                    content={"error": {"code": "NOT_FOUND", "message": "Not Found", "retryable": False}},
+                )
+        if not path.startswith("/openapi/"):
+            return await call_next(request)
+        # 开放 API 审计（docs/36 §6.3）：拒绝/错误也记；SSE 由流结束时的 on_close 记（要带 runId）
+        started = time.monotonic()
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            return response
+        finally:
+            if not getattr(request.state, "audit_deferred", False):
+                openapi.record_audit(
+                    request, status=status, latency_ms=int((time.monotonic() - started) * 1000)
+                )
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=list(settings.cors_origins) or ["app://murre", "app://bundle"],
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
     )
 
     for router in (
-        auth_api.router,
         health.router,
         apps_api.router,
         sessions.router,
@@ -112,6 +155,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         chat.router,
     ):
         app.include_router(router, prefix=API_PREFIX)
+
+    # 对外开放 API：local 与 gateway 都挂；不走 /api/* 的受信来源限制（docs/36 §4.3 / Q3）
+    app.include_router(openapi.router, prefix="/openapi/v1")
 
     # ------------------------------------------------------------ 错误处理
     @app.exception_handler(ApiError)

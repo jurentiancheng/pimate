@@ -11,13 +11,13 @@ from fastapi.responses import JSONResponse, Response
 
 from ..schemas import McpServerCreateRequest, McpServerPatchRequest
 from ..services.mcp import MASKED_SECRET
-from .deps import optional_user, require_admin
+from .deps import current_user, require_writer
 
 router = APIRouter(tags=["mcp"])
 
-# 读：登录即可（全局配置对所有用户可见，凭据另行打码）；写：仅管理员（stdio command 等于任意进程执行）
-ReadUser = Annotated[dict[str, Any] | None, Depends(optional_user)]
-Admin = Annotated[dict[str, Any] | None, Depends(require_admin)]
+# 读：登录可见（全局配置对所有用户可见，凭据另行打码）；写：仅白名单（stdio command 等于任意进程执行）
+ReadUser = Annotated[str, Depends(current_user)]
+Admin = Annotated[str, Depends(require_writer)]
 
 
 def _mask(item: dict[str, Any]) -> dict[str, Any]:
@@ -82,7 +82,7 @@ async def delete_server(name: str, request: Request, admin: Admin) -> Response:
 
 
 @router.post("/mcp/servers/{name}/reconnect")
-async def reconnect_server(name: str, request: Request) -> dict[str, Any]:
+async def reconnect_server(name: str, request: Request, actor: Admin) -> dict[str, Any]:
     """RPC 无 reconnect 命令：用「重启会话子进程」实现（规范 §4.4）。"""
     state = request.app.state
     state.mcp_svc._require(name)  # noqa: SLF001 - 不存在则 404

@@ -7,13 +7,13 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
 
 from ..schemas import SkillCreateRequest, SkillPatchRequest
-from .deps import optional_user, require_admin
+from .deps import current_user, require_writer
 
 router = APIRouter(tags=["skills"])
 
-# 技能的 body 里可以含脚本，等同于后端执行能力：读登录可见，写仅管理员
-ReadUser = Annotated[dict[str, Any] | None, Depends(optional_user)]
-Admin = Annotated[dict[str, Any] | None, Depends(require_admin)]
+# 技能的 body 里可以含脚本，等同于后端执行能力：读登录可见，写仅白名单
+ReadUser = Annotated[str, Depends(current_user)]
+Admin = Annotated[str, Depends(require_writer)]
 
 
 @router.get("/skills")

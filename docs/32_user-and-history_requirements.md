@@ -129,6 +129,8 @@ events(id INTEGER PK AUTOINCREMENT, run_id TEXT, seq INT, type TEXT, name TEXT,
 
 ## 12. 实现记录（2026-12-12）
 
+> ⚠️ 已被 docs/36 取代（账号体系移除、改为网关透传与 AUTH_MODE）
+
 决策（用户已确认）：demo 级账号密码 / 严格按用户隔离 / 只存摘要+脱敏 / 优先 pi 原生恢复 / PostgreSQL（`project` 库，schema `agent_demo`）/ 不迁移旧历史 /「对话」改名「智能体」且左侧会话列表 + 右侧轨迹默认折叠 / token 存 localStorage。
 
 ### 落地文件
