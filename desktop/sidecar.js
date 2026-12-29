@@ -17,7 +17,7 @@ function parseReadyLine(line) {
   }
 }
 
-/** 工作区目录映射（docs/02_architecture §5.2）：<userData>/workspaces/<ws>/{db/app.db,runtime}。 */
+/** 工作区目录映射（docs/specs/02_architecture.md §5.2）：<userData>/workspaces/<ws>/{db/app.db,runtime}。 */
 function workspaceEnv(userData, ws, baseEnv = process.env) {
   const id = (ws || 'default').trim().toLowerCase();
   if (!WS_ID.test(id)) throw new Error(`非法工作区 id：${ws}`);

@@ -1,6 +1,6 @@
 # 前端（React 18 + Vite 5 + TypeScript）
 
-Murre 控制台。页面与交互设计见 [`../docs/04_ui_ux_design.md`](../docs/04_ui_ux_design.md)；接口契约见 [`../docs/03_data_and_api_contract.md`](../docs/03_data_and_api_contract.md)；身份入口见 `../docs/05_security_and_identity.md`。
+Murre 控制台。页面与交互设计见 [`../docs/design/04_ui_ux_design.md`](../docs/design/04_ui_ux_design.md)；接口契约见 [`../docs/specs/03_data_and_api_contract.md`](../docs/specs/03_data_and_api_contract.md)；身份入口见 `../docs/specs/05_security_and_identity.md`。
 
 ## 启动
 

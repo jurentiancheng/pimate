@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # S3 开放 API 验收：`bash scripts/openapi_accept.sh [--base URL]`
 # 没起栈就自己拉起（复用 scripts/e2e.sh --ensure-only，不复制起栈逻辑）；
-# 断言在 backend/tools/openapi_accept.py（O1–O6），产物落 docs/e2e/openapi/openapi-accept-<时间戳>.log。
+# 断言在 backend/tools/openapi_accept.py（O1–O6），产物落 docs/acceptance/e2e/openapi/openapi-accept-<时间戳>.log。
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -18,7 +18,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-OUT_DIR="docs/e2e/openapi"
+OUT_DIR="docs/acceptance/e2e/openapi"
 mkdir -p "$OUT_DIR"
 LOG="$OUT_DIR/openapi-accept-$(date +%Y%m%d-%H%M%S).log"
 

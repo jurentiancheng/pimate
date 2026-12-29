@@ -1,6 +1,6 @@
 """会话端点：创建 / 列表 / 详情（含工具与模型调用记录）/ 重置 / 删除。
 
-会话必须归属项目（docs/01_product_framework §3.7）：`POST /api/sessions {projectId}`；不传 projectId 落用户默认项目。
+会话必须归属项目（docs/requirements/01_product_framework.md §3.7）：`POST /api/sessions {projectId}`；不传 projectId 落用户默认项目。
 """
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ async def list_sessions(
     registry = request.app.state.registry
     db = request.app.state.db
     if projectId:
-        # 归属先校验：别人的项目 id 直接 404（docs/01_product_framework A2），不返回空列表假装存在
+        # 归属先校验：别人的项目 id 直接 404（docs/requirements/01_product_framework.md A2），不返回空列表假装存在
         await request.app.state.projects.get(uid, projectId)
     if db is None:
         items = [s.to_public(detail=True) for s in registry.sessions.values() if s.user_id in (None, uid)]

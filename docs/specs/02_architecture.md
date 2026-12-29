@@ -4,8 +4,8 @@ status: ✅ 架构已确认（8 条决策）/ ✅ 实现细节已确认（§11 �
 version: v1.3（2026-12-29 docs 重整更名 02_architecture；P0 去 apps 维度。设计决策正文与 14 条实现细节未改）
 date: 2026-12-28（v1.3 更名 2026-12-29）
 branch: liuxuan/dual-form
-supersedes: archive/32_user-and-history_requirements.md §12 的「内建账号体系」部分（改为网关透传身份，账号体系移除）
-related: archive/32_user-and-history_requirements.md、archive/33_scaffold-upgrade_requirements.md、archive/34_m1_change_list.md、archive/pi-integration-spec.md
+supersedes: docs/archive/32_user-and-history_requirements.md §12 的「内建账号体系」部分（改为网关透传身份，账号体系移除）
+related: docs/archive/32_user-and-history_requirements.md、docs/archive/33_scaffold-upgrade_requirements.md、docs/archive/34_m1_change_list.md、docs/archive/pi-integration-spec.md
 ---
 
 # 双形态架构方案：DesktopApp + B/S 智能体基座
@@ -158,13 +158,13 @@ murre core
 | `main.py` 的 auth 装配、`schemas.py` 的 Register/Login、`errors.py` 的 `USERNAME_TAKEN` / `WEAK_PASSWORD` / `INVALID_CREDENTIALS` / `AUTH_DISABLED`（`RATE_LIMITED` 保留给 openapi 限流） | 改 `current_user` / `require_writer` / `auth_mode` 等 |
 | `frontend/src/pages/LoginPage.tsx`；`api.ts` 的 token 注入；`App.tsx` 的 authRequired/登录态分支 | 401 改为横幅「网关未透传身份」，不跳登录 |
 | `scripts/e2e.sh` 的 ADMIN_USERNAMES；`e2e_chain.py`/`verify_real_llm.py` 的 login 流程 | 改为 `E2E_USER=u1` 注入 `X-User-Id`（gateway 验收） |
-| `.env.example` 的 ADMIN_USERNAMES；README:103；archive/32_user-and-history_requirements.md §12 标注被取代 | — |
+| `.env.example` 的 ADMIN_USERNAMES；README:103；docs/archive/32_user-and-history_requirements.md §12 标注被取代 | — |
 
 **数据库处置**：`sessions.user_id` 保留 `text`，**去外键、去默认值**（local 显式写 `'local'`）；`users`/`tokens` 两张表 **drop**（Q6 已确认）：DDL 不再建这两张表，`_init_sync` 幂等迁移按顺序 `drop constraint if exists sessions_user_id_fkey` → `drop table if exists tokens` → `drop table if exists users`（顺序不可反）。drop 后旧账号不可回滚，上线前必须先跑一次 `select distinct user_id from sessions` 留档（§10 R4）。
 
 ### 4.6 浏览器身份入口（B/S 地址栏拼接 uid，v1.2 新增）
 
-目标②（见 archive/39_goal_delta_spec.md §2）：网关形态下浏览器打开 `http://<host>:<port>/?uid=alice` 即声明为该用户。
+目标②（见 docs/archive/39_goal_delta_spec.md §2）：网关形态下浏览器打开 `http://<host>:<port>/?uid=alice` 即声明为该用户。
 
 | 项 | 规定 |
 |---|---|
@@ -313,7 +313,7 @@ murre core
 10. 开放 API：`openapi_accept.sh` O1–O6（无头 401 / apps 含 demo 与 qingpu / 建会话 201 / SSE 有 `session_ready`..`done` / 同 requestId 409 / DELETE 204）；审计 JSONL 有该 requestId。
 11. 回归：`bash scripts/e2e.sh` 27/27；`bash scripts/accept.sh demo` 与 `qingpu` 各 A1–A8 8/8。
 12. Desktop 形态（**进程级，v1.2**）：`python -m app.server --port 0` 输出 `MURRE_READY {"port":N}`；建会话 + `POST /api/chat` SSE 有 `session_ready`..`done`；`kill -9` 后重启仍能查历史；`DELETE` 会话后磁盘 `pi-sessions`/`logs`/`agents` 三处无残留；关闭 stdin 进程自杀（`pgrep -f murre-server` 为空）。不跑 Electron GUI 冒烟。
-13. 地址栏 uid（v1.2 新增）：gateway 下 `X-User-Id: alice` + `GET /api/sessions` → 200（配了 HMAC 密钥也 200）；同一请求打 `/openapi/v1/sessions` → 401 `GATEWAY_SIG_INVALID`；非法 uid（`../etc`/`a/b`/65 字符/空）→ 401 且无新目录；`Alice` → 归一化 `alice`。前端 `identity.test.ts` 绿 + archive/35_m1_manual_verify.md 人工 1 步。
+13. 地址栏 uid（v1.2 新增）：gateway 下 `X-User-Id: alice` + `GET /api/sessions` → 200（配了 HMAC 密钥也 200）；同一请求打 `/openapi/v1/sessions` → 401 `GATEWAY_SIG_INVALID`；非法 uid（`../etc`/`a/b`/65 字符/空）→ 401 且无新目录；`Alice` → 归一化 `alice`。前端 `identity.test.ts` 绿 + docs/archive/35_m1_manual_verify.md 人工 1 步。
 14. 跨用户（真实 HTTP，v1.2 新增）：alice 建会话/问答后，bob 对 `/api/sessions/{id}`、`/detail`、`/messages`、`/api/chat`、`DELETE` 与 `/openapi/v1/sessions/{id}` 全 404；bob 同 `sessionId`+`requestId` 拿 404（不是 409）。
 
 ## 10. 风险（去重后）
@@ -353,7 +353,7 @@ murre core
 | Q8 | 签名头名与签名串 | `X-User-Id` + `X-Auth-Ts` + `X-Auth-Sign: v1=<hex>`，**只签 `uid+ts`**，±300s |
 | Q9 | 限流与体积默认值 | 60 req/min、并发 SSE 4、`message` 16KB、body 64KB |
 | Q10 | 业务系统前端直连 SSE | 不支持，只允许业务系统后端调用（票据排 M2） |
-| Q11 | MCP 自助写接口 | 不做，只读 + 探针（文件优先）；v1.2 复核维持（archive/39_goal_delta_spec.md §4.2），写接口排 M2 |
+| Q11 | MCP 自助写接口 | 不做，只读 + 探针（文件优先）；v1.2 复核维持（docs/archive/39_goal_delta_spec.md §4.2），写接口排 M2 |
 | Q12 | 重复 `requestId` 语义 | 409 `DUPLICATE_REQUEST` |
 | Q13 | 审计落点 | JSONL + `runs` join，不建表 |
 | Q14 | 旧平铺 `pi-sessions` 文件 | 不搬迁 |
@@ -387,6 +387,6 @@ murre core
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
-| 2026-12-28 | v1.0 | 首版：4 条设计线（运行时 / 身份隔离 / 存储与工作区 / 开放 API）交叉评审后合并；统一了 7 处章间冲突（签名头名与签名串、uid 校验口径、users 表处置、目录布局、写权限变量名、`/openapi/v1` 端点集、影子用户逻辑），取代 archive/32_user-and-history_requirements.md §12 的内建账号决策 |
+| 2026-12-28 | v1.0 | 首版：4 条设计线（运行时 / 身份隔离 / 存储与工作区 / 开放 API）交叉评审后合并；统一了 7 处章间冲突（签名头名与签名串、uid 校验口径、users 表处置、目录布局、写权限变量名、`/openapi/v1` 端点集、影子用户逻辑），取代 docs/archive/32_user-and-history_requirements.md §12 的内建账号决策 |
 | 2026-12-28 | v1.1 | 按用户答复回写 14 条实现细节（Q3 local 挂 /openapi/v1、Q6 drop users/tokens、Q8 签名只覆盖 uid+ts）；新增 §12 参考实现（agegr/pi-web）与 R18（签名不绑请求体的重放面） |
-| 2026-12-28 | v1.2 | 按 archive/39_goal_delta_spec.md 本期 4 条目标回写：HMAC 只作用于 `/openapi/v1/*`（P1-2）、新增 §4.6 地址栏 uid 入口、§5.2 工作区模型排 M2、§3.2 删 `MURRE_WORKSPACE` 并补 `PI_ALLOWED_HOSTS`/`PI_CORS_ORIGINS`、§3.3 与 §7 S4 降为进程级（P1-3 不做）、§5.5 补删除清盘与文件权限口径、§9 改判据 3/12 并加 13/14、R1 补地址栏 uid 边界、Q11 维持只读+探针 |
+| 2026-12-28 | v1.2 | 按 docs/archive/39_goal_delta_spec.md 本期 4 条目标回写：HMAC 只作用于 `/openapi/v1/*`（P1-2）、新增 §4.6 地址栏 uid 入口、§5.2 工作区模型排 M2、§3.2 删 `MURRE_WORKSPACE` 并补 `PI_ALLOWED_HOSTS`/`PI_CORS_ORIGINS`、§3.3 与 §7 S4 降为进程级（P1-3 不做）、§5.5 补删除清盘与文件权限口径、§9 改判据 3/12 并加 13/14、R1 补地址栏 uid 边界、Q11 维持只读+探针 |

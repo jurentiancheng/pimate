@@ -1,6 +1,6 @@
-"""项目 / 文档 / 文件端点（docs/01_product_framework §3.7，控制台）。
+"""项目 / 文档 / 文件端点（docs/requirements/01_product_framework.md §3.7，控制台）。
 
-- 项目是用户数据：对所有已识别 uid 开放（docs/04_ui_ux_design H1）；跨用户一律 404。
+- 项目是用户数据：对所有已识别 uid 开放（docs/design/04_ui_ux_design.md H1）；跨用户一律 404。
 - 文档不建表：`users/<uid>/projects/<pid>/docs/*.md` 即事实源；文件同理走项目目录。
 - 路径校验集中走 `ProjectService.resolve`（`..`/绝对路径 400，解析越界 403）。
 """

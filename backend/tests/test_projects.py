@@ -1,4 +1,4 @@
-"""项目 / 文档 / 文件（docs/01_product_framework §3.7、§4 P0 A2/A4/A5）：隔离、路径校验、文档读写、canWrite。"""
+"""项目 / 文档 / 文件（docs/requirements/01_product_framework.md §3.7、§4 P0 A2/A4/A5）：隔离、路径校验、文档读写、canWrite。"""
 from __future__ import annotations
 
 import json
@@ -118,7 +118,7 @@ def test_sessions_filtered_by_project(gw) -> None:
 
 
 def test_session_without_project_falls_back_to_default(gw) -> None:
-    """不传 projectId 的老调用 → 默认项目「未归类」（docs/01_product_framework §3.8）。"""
+    """不传 projectId 的老调用 → 默认项目「未归类」（docs/requirements/01_product_framework.md §3.8）。"""
     c, cfg = gw
     created = c.post("/api/sessions", json={}, headers=ALICE)
     assert created.status_code == 201, created.text

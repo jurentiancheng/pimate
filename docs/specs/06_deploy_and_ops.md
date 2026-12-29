@@ -2,7 +2,7 @@
 title: 部署与运维（启动 / 环境变量 / 迁移 / 备份 / 排障）
 status: ✅ 基线 v1.0（2026-12-29）
 date: 2026-12-29
-related: 03_data_and_api_contract.md、05_security_and_identity.md（部署红线）、07_acceptance_and_testing.md
+related: docs/specs/03_data_and_api_contract.md、docs/specs/05_security_and_identity.md（部署红线）、docs/specs/07_acceptance_and_testing.md
 ---
 
 # 部署与运维
@@ -101,7 +101,7 @@ bash scripts/dev.sh --no-frontend        # 只起后端（自动化用）
 | `<runtime>/users/<uid>/logs/<sid>.jsonl` | 该会话原始 RPC 帧（模型/工具/错误真相） |
 | `<runtime>/logs/openapi-audit-YYYYMMDD.jsonl` | 开放 API 每请求一行（含 `status`/`runId`/`hmacOk`/`latencyMs`/`ip`；`appId` 键名遗留=projectId） |
 | `.dev-logs/`（dev.sh） | 后端/前端/mock 模型日志；`endpoints.env` 端口 |
-| `docs/e2e/` | 验收产物（`.log` 已 gitignore，不入库） |
+| `docs/acceptance/e2e/` | 验收产物（`.log` 已 gitignore，不入库） |
 
 | 症状 | 排查顺序 |
 |---|---|
@@ -125,4 +125,4 @@ bash scripts/dev.sh --no-frontend        # 只起后端（自动化用）
 | `scripts/verify_real_llm.py` | 真模型 22 项验收（真调一次模型） |
 | `scripts/build_sidecar.sh` | PyInstaller 打 sidecar 单文件（形态 1 预留，本期不要求） |
 | `backend/tools/pg_archive_userids.py` | 老 PG 留档 `distinct user_id` |
-| `scripts/accept.sh` 等产物 | `docs/e2e/*.log`（不入库）；`gateway_accept` 写 `.dev-logs/` |
+| `scripts/accept.sh` 等产物 | `docs/acceptance/e2e/*.log`（不入库）；`gateway_accept` 写 `.dev-logs/` |

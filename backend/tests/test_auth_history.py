@@ -1,6 +1,6 @@
 """网关身份 + 会话历史（真实 PG，独立 schema，跑完即删）。
 
-身份走 AUTH_MODE=gateway + 网关头 X-User-Id（账号体系已移除，见 docs/02_architecture §4）。
+身份走 AUTH_MODE=gateway + 网关头 X-User-Id（账号体系已移除，见 docs/specs/02_architecture.md §4）。
 PG 不可用时整体 skip：本地默认读 backend/.env 的 PG_DSN，也可用 TEST_PG_DSN 覆盖。
 """
 from __future__ import annotations

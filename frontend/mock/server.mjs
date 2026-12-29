@@ -3,7 +3,7 @@
  * 前端联调用的 Mock 后端（零依赖）。
  *
  * 目的：在后端（t_2778a101）尚未就绪时，前端也能完整演示「技能/MCP 调用轨迹 + 流式回答」。
- * 契约与 docs/03_data_and_api_contract.md §4 / §5 一致；事件序列照抄 §5.3 的实测形状。
+ * 契约与 docs/specs/03_data_and_api_contract.md §4 / §5 一致；事件序列照抄 §5.3 的实测形状。
  *
  * 用法（二选一）：
  *   node mock/server.mjs                 # 监听 8000，与真实后端默认端口一致（真实后端未启动时）
@@ -20,7 +20,7 @@ const EVENT_GAP_MS = 60; // §7.1：事件之间 60ms，肉眼可见流式
 let sessionSeq = 0;
 const sessions = new Map();
 
-/* 项目（docs/01_product_framework §3.7）：真实后端把文档落盘，mock 只放内存 */
+/* 项目（docs/requirements/01_product_framework.md §3.7）：真实后端把文档落盘，mock 只放内存 */
 let projectSeq = 0;
 const projects = new Map([
   ['p_mock0001', {
@@ -299,7 +299,7 @@ const server = createServer(async (req, res) => {
       });
     }
 
-    /* 项目 / 文档 / 文件（docs/01_product_framework §3.7）：内存实现，形状与真实后端一致 */
+    /* 项目 / 文档 / 文件（docs/requirements/01_product_framework.md §3.7）：内存实现，形状与真实后端一致 */
     if (path === '/api/projects') {
       if (method === 'GET') return json(res, 200, { items: [...projects.values()] });
       if (method === 'POST') {

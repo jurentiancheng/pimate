@@ -76,7 +76,7 @@ function runToTrace(run: RunRecord | undefined): TraceEntry[] {
   return out;
 }
 
-/** 会话页（docs/04_ui_ux_design §2.2）：消息 + 轨迹两栏；会话列表在侧栏，会话必须挂在项目下 */
+/** 会话页（docs/design/04_ui_ux_design.md §2.2）：消息 + 轨迹两栏；会话列表在侧栏，会话必须挂在项目下 */
 export default function ChatPage() {
   const { pid = '', sid } = useParams();
   const navigate = useNavigate();

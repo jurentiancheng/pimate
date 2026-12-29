@@ -5,7 +5,7 @@
 - 开流前能判定的错误用 HTTP 状态码（404/409），运行中出错用 run_error 事件；
 - 反向代理下必须带 X-Accel-Buffering: no，否则整条流会被缓冲（风险 R10）；
 - 客户端断开 → 向 Pi 发 abort 并结束（规范 P7 / §5.5）。
-- SSE 生成段抽成 start_chat_stream，供 /api/chat 与 /openapi/v1/chat 共用（docs/02_architecture §6.1）。
+- SSE 生成段抽成 start_chat_stream，供 /api/chat 与 /openapi/v1/chat 共用（docs/specs/02_architecture.md §6.1）。
 """
 from __future__ import annotations
 

@@ -89,5 +89,5 @@ fi
 
 python3 scripts/e2e_chain.py --base "$BASE_URL"
 
-# P0：同一套栈上再跑一遍单实例验收（项目/文档/文件，docs/01_product_framework §3.7）
+# P0：同一套栈上再跑一遍单实例验收（项目/文档/文件，docs/requirements/01_product_framework.md §3.7）
 bash scripts/accept.sh --base "$BASE_URL"

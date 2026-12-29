@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""P0 验收断言（A1–A8）：单实例 + 项目维度（docs/01_product_framework §3.7、§4 P0）。
+"""P0 验收断言（A1–A8）：单实例 + 项目维度（docs/requirements/01_product_framework.md §3.7、§4 P0）。
 
-只跑一个实例（业务系统已降级为部署单位，docs/01_product_framework §3.4）；A8 核库：
+只跑一个实例（业务系统已降级为部署单位，docs/requirements/01_product_framework.md §3.4）；A8 核库：
 --store pg 要 psycopg2，--store sqlite 用标准库 sqlite3 直读本地库（MURRE_DB 或 <runtime>/murre.db）。
 用法：
     python3 backend/tools/accept_chain.py
@@ -24,7 +24,7 @@ from urllib.parse import quote
 
 REPO = Path(__file__).resolve().parents[2]
 CHECKS: list[tuple[str, bool, str]] = []
-# 身份走网关头（docs/02_architecture §4）：local 模式被忽略，gateway 模式必须带
+# 身份走网关头（docs/specs/02_architecture.md §4）：local 模式被忽略，gateway 模式必须带
 USER = (os.environ.get("E2E_USER") or "local").strip().lower()
 
 

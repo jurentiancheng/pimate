@@ -48,7 +48,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     skills_svc = SkillService(settings)
     mcp_svc = McpService(settings)
-    # PG_DSN 非空 → PostgreSQL；否则本地 SQLite（docs/02_architecture §5.1，替掉旧的 db=None 退化）
+    # PG_DSN 非空 → PostgreSQL；否则本地 SQLite（docs/specs/02_architecture.md §5.1，替掉旧的 db=None 退化）
     db: Database | SqliteDatabase = (
         Database(settings.pg_dsn, settings.pg_schema)
         if settings.pg_dsn
@@ -65,7 +65,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except Exception as exc:  # noqa: BLE001 - 起不来就别假装能登录
             target = f"PostgreSQL（PG_DSN / schema {settings.pg_schema}）" if settings.pg_dsn else str(settings.sqlite_path)
             raise RuntimeError(f"连接数据库失败：{target}：{exc}") from exc
-        # 上次进程没来得及收尾的 run 标 interrupted（docs/02_architecture §3.4，P2-8；单副本假设 = 决策 8）
+        # 上次进程没来得及收尾的 run 标 interrupted（docs/specs/02_architecture.md §3.4，P2-8；单副本假设 = 决策 8）
         try:
             await db.execute(
                 "update runs set ended_at = now(), stop_reason = 'interrupted' where ended_at is null"
@@ -103,7 +103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.projects = projects_svc
     app.state.openapi_limiter = OpenApiLimiter()
 
-    # 请求面安全（docs/02_architecture §3.3 / §4.3）：
+    # 请求面安全（docs/specs/02_architecture.md §3.3 / §4.3）：
     # - Host 白名单：防 DNS rebinding（local 无鉴权面尤其重要）
     # - gateway 下 /api/* 只对受信来源开放（控制台是内网工具），其他来源回 404 不暴露存在
     @app.middleware("http")
@@ -122,7 +122,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 )
         if not path.startswith("/openapi/"):
             return await call_next(request)
-        # 开放 API 审计（docs/02_architecture §6.3）：拒绝/错误也记；SSE 由流结束时的 on_close 记（要带 runId）
+        # 开放 API 审计（docs/specs/02_architecture.md §6.3）：拒绝/错误也记；SSE 由流结束时的 on_close 记（要带 runId）
         started = time.monotonic()
         status = 500
         try:
@@ -153,7 +153,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ):
         app.include_router(router, prefix=API_PREFIX)
 
-    # 对外开放 API：local 与 gateway 都挂；不走 /api/* 的受信来源限制（docs/02_architecture §4.3 / Q3）
+    # 对外开放 API：local 与 gateway 都挂；不走 /api/* 的受信来源限制（docs/specs/02_architecture.md §4.3 / Q3）
     app.include_router(openapi.router, prefix="/openapi/v1")
 
     # ------------------------------------------------------------ 错误处理

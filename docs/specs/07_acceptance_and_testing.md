@@ -1,8 +1,8 @@
 ---
 title: 验收与测试基线（命令、判据、人工步骤）
-status: ✅ 基线 v1.0（2026-12-29；P0 已交付，最近一次全量实测数字见 archive/43_p0_impl_report.md）
+status: ✅ 基线 v1.0（2026-12-29；P0 已交付，最近一次全量实测数字见 docs/archive/43_p0_impl_report.md）
 date: 2026-12-29
-related: 03_data_and_api_contract.md、04_ui_ux_design.md §7（走查读数）、05_security_and_identity.md §8（安全负例）
+related: docs/specs/03_data_and_api_contract.md、docs/design/04_ui_ux_design.md §7（走查读数）、docs/specs/05_security_and_identity.md §8（安全负例）
 ---
 
 # 验收与测试
@@ -30,7 +30,7 @@ related: 03_data_and_api_contract.md、04_ui_ux_design.md §7（走查读数）�
 
 ## 2. 产品验收判据（P0，A1–A9）
 
-状态（2026-12-29，`archive/43_p0_impl_report.md` §4）：A1–A7 ✅；A8 🟡（唯一未过是上游 KB 的 e2e 断言，与本仓无关）；A9 人工步骤在 §3。
+状态（2026-12-29，`docs/archive/43_p0_impl_report.md` §4）：A1–A7 ✅；A8 🟡（唯一未过是上游 KB 的 e2e 断言，与本仓无关）；A9 人工步骤在 §3。
 
 | # | 判据 | 自动化位置 |
 |---|---|---|
@@ -71,11 +71,11 @@ related: 03_data_and_api_contract.md、04_ui_ux_design.md §7（走查读数）�
 | 6 | 另开标签页 `?uid=bob` | 看不到 alice 的项目；直接访问 alice 的 `pid` → 「项目不存在」 | A2 |
 | 7 | `/settings` | 三 tab（技能 / MCP / 实例信息）；alice/bob 可写，其他 uid 顶部提示只读且写按钮禁用 | A6 |
 
-截图存 `docs/e2e/`（`.png` 入库；`.log` 已 gitignore）。旧版（M1，含 apps 步骤）逐条步骤留档在 `archive/35_m1_manual_verify.md`（已过期，勿照做）。
+截图存 `docs/acceptance/e2e/`（`.png` 入库；`.log` 已 gitignore）。旧版（M1，含 apps 步骤）逐条步骤留档在 `docs/archive/35_m1_manual_verify.md`（已过期，勿照做）。
 
 ## 4. 界面走查读数（04 §7 V1–V10）
 
-`04_ui_ux_design.md` §7 的 10 条可量测判据（侧栏宽 248/200、抽屉 `-260 → 0` + scrim、轨迹卡 40/340、`innerText` 关键词 0 命中、未保存保护、路径非法提示等）。最近一次实测读数：`archive/43_p0_impl_report.md` §5。
+`docs/design/04_ui_ux_design.md` §7 的 10 条可量测判据（侧栏宽 248/200、抽屉 `-260 → 0` + scrim、轨迹卡 40/340、`innerText` 关键词 0 命中、未保存保护、路径非法提示等）。最近一次实测读数：`docs/archive/43_p0_impl_report.md` §5。
 
 ## 5. 新增用例的规则
 
@@ -84,8 +84,8 @@ related: 03_data_and_api_contract.md、04_ui_ux_design.md §7（走查读数）�
 | 新接口 / 接口字段变化 | `backend/tests/test_*.py`（sqlite + PG 双参数自动覆盖）+ 对应 accept 脚本断言 |
 | 身份 / 权限 / 隔离 | `test_auth_gateway.py` 或 `test_projects.py` 负例 + `gateway_accept.py` 新 G 断言 |
 | 表结构 / 迁移 | `test_store_contract.py` 列集合 + 迁移用例 |
-| 页面 / 交互 | `04_ui_ux_design.md` §7 加一条可量测读数；纯函数放 `src/*.test.ts`（`node --experimental-strip-types --test`） |
-| 开放 API 契约 | `openapi_accept.py` + `03_data_and_api_contract.md` 同步 |
+| 页面 / 交互 | `docs/design/04_ui_ux_design.md` §7 加一条可量测读数；纯函数放 `src/*.test.ts`（`node --experimental-strip-types --test`） |
+| 开放 API 契约 | `openapi_accept.py` + `docs/specs/03_data_and_api_contract.md` 同步 |
 
 ## 6. 已知外部依赖与不稳定项
 

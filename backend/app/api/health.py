@@ -98,7 +98,7 @@ async def health(request: Request) -> dict[str, Any]:
             "mode": settings.auth_mode,
             "hmac": bool(settings.gateway_hmac_secret),
             "schema": settings.pg_schema if settings.pg_dsn else None,
-            # 前端据此禁用设置页写按钮（docs/04_ui_ux_design H2）；写权限 = WRITE_USER_IDS（local 恒 true）
+            # 前端据此禁用设置页写按钮（docs/design/04_ui_ux_design.md H2）；写权限 = WRITE_USER_IDS（local 恒 true）
             "canWrite": settings.is_writer(uid),
         },
         "skills": {"enabled": len(names["enabled"]), "disabled": len(names["disabled"])},

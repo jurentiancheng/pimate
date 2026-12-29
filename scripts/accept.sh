@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # P0 验收：`bash scripts/accept.sh [--base URL] [--skip-mutate] [--store pg|sqlite]`
-# 单实例（业务系统已降级为部署单位，docs/01_product_framework §3.4）；没起栈就自己拉起（复用 scripts/e2e.sh --ensure-only）。
-# 断言在 backend/tools/accept_chain.py（A1–A8），产物落 docs/e2e/accept-<时间戳>.log（.log 已 gitignore）。
+# 单实例（业务系统已降级为部署单位，docs/requirements/01_product_framework.md §3.4）；没起栈就自己拉起（复用 scripts/e2e.sh --ensure-only）。
+# 断言在 backend/tools/accept_chain.py（A1–A8），产物落 docs/acceptance/e2e/accept-<时间戳>.log（.log 已 gitignore）。
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -22,7 +22,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-OUT_DIR="docs/e2e"
+OUT_DIR="docs/acceptance/e2e"
 mkdir -p "$OUT_DIR"
 LOG="$OUT_DIR/accept-$(date +%Y%m%d-%H%M%S).log"
 

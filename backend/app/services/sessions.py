@@ -48,7 +48,7 @@ class SessionRegistry:
         project: Project | None = None,
     ) -> AgentSession:
         if project is None and self.projects_svc is not None and user_id:
-            # 不传 projectId 的老调用/脚本：落到用户默认项目「未归类」（docs/01_product_framework §3.8）
+            # 不传 projectId 的老调用/脚本：落到用户默认项目「未归类」（docs/requirements/01_product_framework.md §3.8）
             project = await self.projects_svc.ensure_default(user_id)
         async with self._lock:
             sid = new_session_id()
@@ -145,7 +145,7 @@ class SessionRegistry:
         self._cleanup_files(session_id, user_id or "local")
 
     def _cleanup_files(self, session_id: str, uid: str) -> None:
-        """删会话的磁盘原文（docs/02_architecture §5.5，P2-4）：pi 会话 JSONL / RPC 日志 / agent-dir。
+        """删会话的磁盘原文（docs/specs/02_architecture.md §5.5，P2-4）：pi 会话 JSONL / RPC 日志 / agent-dir。
 
         尽力而为：删文件失败只打日志，不能让已删库的 DELETE 变 500（docs/archive/39_goal_delta_spec.md §9-4）。
         路径一律走 user_runtime，不手拼（目录布局唯一生成点）。

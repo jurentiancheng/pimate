@@ -1,6 +1,6 @@
 # spike/ — Pi RPC 接入探针（P0 证据包）
 
-这里是 `docs/pi-integration-spec.md` 所有「实测」结论的复现脚本。**后端开工前先跑一遍**，确认本机 Pi 行为与文档一致；Pi 升级后也靠这套脚本做回归（spec R9）。
+这里是 `docs/archive/pi-integration-spec.md` 所有「实测」结论的复现脚本。**后端开工前先跑一遍**，确认本机 Pi 行为与文档一致；Pi 升级后也靠这套脚本做回归（spec R9）。
 
 环境：Node ≥ 22（实测 v22.22.3）、`@earendil-works/pi-coding-agent@1.8.0`（已在仓库根 `npm install` 装好）、Python 3.11+（实测 3.14）。
 

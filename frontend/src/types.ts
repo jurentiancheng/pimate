@@ -1,4 +1,4 @@
-/** 后端契约类型（唯一依据：docs/03_data_and_api_contract.md §4/§5） */
+/** 后端契约类型（唯一依据：docs/specs/03_data_and_api_contract.md §4/§5） */
 
 export interface ApiErrorBody {
   error: { code: string; message: string; retryable?: boolean };
@@ -49,7 +49,7 @@ export interface SessionInfo {
   pi?: { pid?: number; restarts?: number; uptimeSec?: number };
 }
 
-/** 项目（docs/01_product_framework §3.7）：会话、文档与文件都归项目 */
+/** 项目（docs/requirements/01_product_framework.md §3.7）：会话、文档与文件都归项目 */
 export interface ProjectItem {
   id: string;
   name: string;

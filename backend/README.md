@@ -7,8 +7,8 @@ Murre 后端：**pi 走 RPC 模式**（`pi --mode rpc` 子进程 + JSONL），�
 | 运行时 | Python 3.11+（本机 3.13.2 实测） |
 | 依赖 | fastapi / uvicorn / pydantic / PyYAML / psycopg2（`requirements.txt`） |
 | Pi | `@earendil-works/pi-coding-agent` 1.8.0（`../node_modules/.bin/pi`） |
-| 契约 | [`../docs/03_data_and_api_contract.md`](../docs/03_data_and_api_contract.md)（表 / 端点 / SSE / 错误码） |
-| 环境变量 | [`../docs/06_deploy_and_ops.md`](../docs/06_deploy_and_ops.md) §5 |
+| 契约 | [`../docs/specs/03_data_and_api_contract.md`](../docs/specs/03_data_and_api_contract.md)（表 / 端点 / SSE / 错误码） |
+| 环境变量 | [`../docs/specs/06_deploy_and_ops.md`](../docs/specs/06_deploy_and_ops.md) §5 |
 
 ## 目录
 
@@ -51,7 +51,7 @@ python3 -m app.server --port 0                   # sidecar（打印 MURRE_READY 
 cd backend && python3 -m pytest          # 全量（sqlite + PG 双参数）
 ```
 
-端到端与形态验收在仓库根：`scripts/e2e.sh`、`scripts/accept.sh`、`scripts/openapi_accept.sh`、`scripts/gateway_accept.sh`、`scripts/verify_real_llm.py`（清单与期望见 `docs/07_acceptance_and_testing.md`）。
+端到端与形态验收在仓库根：`scripts/e2e.sh`、`scripts/accept.sh`、`scripts/openapi_accept.sh`、`scripts/gateway_accept.sh`、`scripts/verify_real_llm.py`（清单与期望见 `docs/specs/07_acceptance_and_testing.md`）。
 
 ## 开发踩坑（实测，改动前先看）
 

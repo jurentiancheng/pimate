@@ -1,6 +1,6 @@
 """网关身份 / HMAC / 写权限 / 来源与 Host 校验（SQLite 即可，不依赖 PG）。
 
-覆盖 docs/02_architecture §9 的 1–7、10。
+覆盖 docs/specs/02_architecture.md §9 的 1–7、10。
 """
 from __future__ import annotations
 
@@ -118,7 +118,7 @@ def test_gateway_requires_x_user_id(tmp_path: Path):
         assert c.get("/openapi/v1/sessions").status_code == 401
         # 旧 Bearer 路径必须死掉：带 Authorization 但没有 X-User-Id 一样 401
         assert c.get("/api/sessions", headers={"Authorization": "Bearer legacy"}).status_code == 401
-        # 未配密钥时 health 明确打 hmac=false；canWrite 按 WRITE_USER_IDS 判定（docs/04_ui_ux_design H2）
+        # 未配密钥时 health 明确打 hmac=false；canWrite 按 WRITE_USER_IDS 判定（docs/design/04_ui_ux_design.md H2）
         assert c.get("/api/health", headers=_h("alice")).json()["auth"] == {
             "mode": "gateway",
             "hmac": False,
@@ -143,7 +143,7 @@ def test_gateway_rejects_bad_uid_and_creates_no_dirs(tmp_path: Path):
         assert created.json()["userId"] == "alice"
         assert (settings.runtime_dir / "users" / "alice").exists()
 
-        # 规范化为 a_b 后通过（docs/02_architecture §9-4）
+        # 规范化为 a_b 后通过（docs/specs/02_architecture.md §9-4）
         assert c.post("/api/sessions", json={}, headers=_h("A_b")).json()["userId"] == "a_b"
 
 

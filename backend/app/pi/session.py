@@ -71,10 +71,10 @@ class AgentSession:
     ) -> None:
         self.id = session_id
         self.user_id = user_id
-        # 用户级目录（docs/02_architecture §4.4）：agent-dir / pi-sessions / logs 都在 users/<uid>/ 下
+        # 用户级目录（docs/specs/02_architecture.md §4.4）：agent-dir / pi-sessions / logs 都在 users/<uid>/ 下
         self.runtime = settings.user_runtime(user_id)
         self.resumed = resumed
-        # 项目归属（docs/01_product_framework）：项目说明 → 会话 agent-dir/AGENTS.md；技能/MCP 是实例级（无 app 过滤）
+        # 项目归属（docs/requirements/01_product_framework.md）：项目说明 → 会话 agent-dir/AGENTS.md；技能/MCP 是实例级（无 app 过滤）
         self.project = project
         self.project_id = project.id if project else None
         self.instructions_hash = project.instructions_hash if project else None
@@ -151,7 +151,7 @@ class AgentSession:
         if self.project is not None and self.project.instructions_path.is_file():
             shutil.copyfile(self.project.instructions_path, self.agent_dir / "AGENTS.md")
             (self.agent_dir / "AGENTS.md").chmod(0o600)
-        # 平台技能/MCP 是实例级唯一事实源（docs/01_product_framework §3.4）：不再按 app 过滤
+        # 平台技能/MCP 是实例级唯一事实源（docs/requirements/01_product_framework.md §3.4）：不再按 app 过滤
         self.mcp_svc.sync_to(self.agent_dir)
         self.skills_svc.sync_to(self.agent_dir)
 

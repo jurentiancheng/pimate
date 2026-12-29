@@ -1,6 +1,6 @@
 """存储契约：同一套断言跑 SQLite（必跑）与 PostgreSQL（有 DSN 时跑）。
 
-对应 docs/02_architecture §5.4：两库表列集合一致、时间为 datetime、payload 为 dict、upsert 幂等、级联删除、重开库数据仍在。
+对应 docs/specs/02_architecture.md §5.4：两库表列集合一致、时间为 datetime、payload 为 dict、upsert 幂等、级联删除、重开库数据仍在。
 """
 from __future__ import annotations
 
@@ -203,7 +203,7 @@ def test_reopen_keeps_data(store):
 
 
 def test_project_delete_cascades_sessions(store):
-    """项目删除 → FK 级联删掉 session/messages/runs/events（docs/01_product_framework A2 的数据面）。"""
+    """项目删除 → FK 级联删掉 session/messages/runs/events（docs/requirements/01_product_framework.md A2 的数据面）。"""
     db, _ = store
     _seed(db)
     run(db.execute("delete from projects where id = %s and user_id = %s", ("p_contract0001", "u1")))

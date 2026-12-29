@@ -126,7 +126,7 @@ def main() -> int:
         check("O1 无头可达且 uid=local（local）", status == 200, f"status={status} mode={mode}")
 
     # ---------------------------------------------------------------- O2
-    # 业务系统维度已移除（docs/01_product_framework §3.4）：apps 路由 404，改实例级 /mcp-servers
+    # 业务系统维度已移除（docs/requirements/01_product_framework.md §3.4）：apps 路由 404，改实例级 /mcp-servers
     apps_status, _ = json_of(base, "GET", "/openapi/v1/apps")
     status, body = json_of(base, "GET", "/openapi/v1/mcp-servers")
     items = body.get("items") or []

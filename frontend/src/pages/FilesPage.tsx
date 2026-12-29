@@ -13,7 +13,7 @@ interface TreeNode extends ProjectFileNode {
   children: TreeNode[];
 }
 
-/** 平铺路径 → 目录树；以 . 开头的条目整段隐藏（docs/04_ui_ux_design §2.4） */
+/** 平铺路径 → 目录树；以 . 开头的条目整段隐藏（docs/design/04_ui_ux_design.md §2.4） */
 function buildTree(files: ProjectFileNode[]): TreeNode[] {
   const root: TreeNode = { name: '', path: '', kind: 'dir', children: [] };
   const byPath = new Map<string, TreeNode>([['', root]]);
@@ -89,7 +89,7 @@ function TreeView({
   );
 }
 
-/** 文件页（docs/04_ui_ux_design §2.4）：项目文件树只读浏览，选中路径走 URL query */
+/** 文件页（docs/design/04_ui_ux_design.md §2.4）：项目文件树只读浏览，选中路径走 URL query */
 export default function FilesPage() {
   const { pid = '' } = useParams();
   const [params, setParams] = useSearchParams();
