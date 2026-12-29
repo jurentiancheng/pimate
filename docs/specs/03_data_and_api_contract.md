@@ -1,6 +1,7 @@
 ---
 title: 数据模型与接口契约（as-built 基线）
-status: ✅ 基线 v1.0（2026-12-29，与代码一致；P0 已交付）
+status: ✅ 基线 v1.1（2026-12-29，与代码一致；P0 已交付；v1.1 补 B/S 模式的两条默认项目语义注记，无端点/字段变化）
+version: v1.1
 date: 2026-12-29
 scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘布局。设计理由见 docs/specs/02_architecture.md；产品口径见 docs/requirements/01_product_framework.md
 ---
@@ -70,8 +71,8 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | GET | `/api/projects/{pid}/docs` | — | `{items:[{name}]}` |
 | POST | `/api/projects/{pid}/docs` | `{name, content?}` | 201 `{name}`；重名 409 `DOC_EXISTS` |
 | GET / PUT / DELETE | `/api/projects/{pid}/docs/{name}` | GET —；PUT `{content}`；DELETE — | `{name,content}` / `{name,content}` / 204 |
-| POST | `/api/sessions` | `{projectId?, title?, clientId?}` | 201 `SessionInfo`（含 `projectId`，**无 `appId`**）；不传 `projectId` 落默认项目 |
-| GET | `/api/sessions?projectId=` | — | `{items:[SessionSummary]}`；带 `projectId` 时先校验归属（不是自己的 → 404） |
+| POST | `/api/sessions` | `{projectId?, title?, clientId?}` | 201 `SessionInfo`（含 `projectId`，**无 `appId`**）；不传 `projectId` 落用户默认项目「未归类」（B/S 模式即用此路径，id=`p_`+sha256(uid:default) 幂等，`services/sessions.py:50-52`） |
+| GET | `/api/sessions?projectId=` | — | `{items:[SessionSummary]}`；带 `projectId` 时先校验归属（不是自己的 → 404）；**不传 `projectId` 返回该用户全部会话**（B/S 模式用，`api/sessions.py:36-59`） |
 | GET | `/api/sessions/{sid}` | — | `SessionInfo` |
 | GET | `/api/sessions/{sid}/detail` | — | `{sessionId,title,projectId,createdAt,updatedAt,messages[],runs:[RunRecord]}`（历史时间轴） |
 | GET | `/api/sessions/{sid}/messages` | — | `{messages:[{seq,role,content,at}]}` |
@@ -141,3 +142,10 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 ## 6. 前端契约类型
 
 `frontend/src/types.ts` 是控制台侧的字段真值来源：`Health`、`ProjectItem`、`ProjectFileNode`、`DocItem`、`ProjectFileContent`、`SessionInfo`、`SessionSummary`、`SessionDetail`、`RunRecord`/`RunEvent`、`SkillItem`、`McpServerItem`、`ChatEvent`（`seq`/`runId` + 自由字段）。`frontend/mock/server.mjs` 的响应形状与真实后端一致（含 `health.auth.canWrite`），前端独立联调用 `npm run mock`。
+
+## 7. 变更记录
+
+| 日期 | 版本 | 变更 |
+|---|---|---|
+| 2026-12-29 | v1.0 | 首版：5 表、`/api/*` 与 `/openapi/v1/*`、SSE 事件、错误码、磁盘布局（P0 as-built） |
+| 2026-12-29 | v1.1 | 「界面布局与交互调整」：**无端点/字段变化**；补两条语义注记（`POST /api/sessions` 不传 `projectId`=默认项目= B/S 模式用；`GET /api/sessions` 不传 `projectId`=用户全部会话= B/S 模式用）。原因：B/S 视图隐藏项目概念但复用同一接口（`docs/_inbox/2026-12-29_布局交互调整_方案.md`） |

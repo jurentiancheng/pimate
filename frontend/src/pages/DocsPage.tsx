@@ -5,14 +5,13 @@ import { Badge, Empty, Field, Modal, Notice, Skeleton, Spinner } from '../compon
 import { DocIcon } from '../components/icons';
 import { Markdown } from '../components/Markdown';
 import { DOC_NAME_ERROR, docFileName } from '../format';
-import { useProject } from '../components/ProjectLayout';
+import { confirmLeave, setLeaveGuard } from '../leaveGuard';
 import { useMediaQuery } from '../useMediaQuery';
 
 /** 文档页（docs/design/04_ui_ux_design.md §2.3）：左列表 + 右编辑器（Markdown 原文编辑 / 预览互斥） */
 export default function DocsPage() {
   const { pid = '', did } = useParams();
   const navigate = useNavigate();
-  const { confirmLeave, setGuard } = useProject();
   // 窄屏把文档列表收成顶部 <select>（docs/design/04_ui_ux_design.md §4.2）；宽屏不渲染，保证页面只有一个 select（§7 V1）
   const narrow = useMediaQuery('(max-width: 767px)');
 
@@ -84,9 +83,9 @@ export default function DocsPage() {
 
   // 未保存保护：切文档/tabs 前 confirm，关标签页走 beforeunload
   useEffect(() => {
-    setGuard(dirty ? () => window.confirm('有未保存的修改，确定离开？') : null);
-    return () => setGuard(null);
-  }, [dirty, setGuard]);
+    setLeaveGuard(dirty ? () => window.confirm('有未保存的修改，确定离开？') : null);
+    return () => setLeaveGuard(null);
+  }, [dirty]);
 
   useEffect(() => {
     if (!dirty) return;

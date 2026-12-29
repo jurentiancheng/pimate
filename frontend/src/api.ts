@@ -198,8 +198,9 @@ export const listSessions = (projectId?: string | null) =>
 export const getSessionDetail = (id: string) =>
   request<SessionDetail>(`/sessions/${encodeURIComponent(id)}/detail`);
 
+/** projectId 可省：不传 = 后端落当前用户的默认项目（B/S 用，04 D-9） */
 export const createSession = (
-  payload: { projectId: string; title?: string; clientId?: string },
+  payload: { projectId?: string; title?: string; clientId?: string } = {},
 ) =>
   request<SessionInfo>('/sessions', {
     method: 'POST',

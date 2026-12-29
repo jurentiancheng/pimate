@@ -176,40 +176,4 @@ export interface SessionDetail {
   runs: RunRecord[];
 }
 
-export type TraceEntry =
-  | {
-      /** 一次模型调用（智能体调用记录） */
-      kind: 'agent';
-      key: string;
-      at: number;
-      provider: string;
-      model: string;
-      input: number;
-      output: number;
-      durationMs?: number;
-      stopReason?: string;
-    }
-  | {
-      kind: 'skill';
-      key: string;
-      at: number;
-      name: string;
-      description?: string;
-      via?: string;
-      callId?: string;
-    }
-  | {
-      kind: 'mcp';
-      key: string;
-      at: number;
-      callId: string;
-      server: string;
-      tool: string;
-      fullName?: string;
-      args?: unknown;
-      outputText?: string;
-      structuredContent?: unknown;
-      isError?: boolean;
-      durationMs?: number;
-      status: 'running' | 'ok' | 'error';
-    };
+
