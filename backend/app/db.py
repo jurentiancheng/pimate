@@ -14,10 +14,24 @@ import psycopg2.extras
 import psycopg2.pool
 
 DDL = """
+-- 项目（docs/01_product_framework §3.7）：应用层一等实体；会话必须挂项目
+create table if not exists projects (
+    id             text primary key,
+    user_id        text not null,
+    name           text not null,
+    description    text not null default '',
+    created_at     timestamptz not null default now(),
+    updated_at     timestamptz not null default now(),
+    archived_at    timestamptz
+);
+create index if not exists idx_projects_user on projects(user_id, updated_at desc);
+
 create table if not exists sessions (
     id             text primary key,
     user_id        text not null,
     title          text not null default '新会话',
+    project_id     text not null references projects(id) on delete cascade,
+    -- app_id / tenant_id：业务系统维度已移除（docs/01_product_framework §3.4），列保留不写，M2 再 drop
     app_id         text not null default 'demo',
     tenant_id      text,
     created_at     timestamptz not null default now(),
@@ -25,7 +39,7 @@ create table if not exists sessions (
     message_count  int not null default 0
 );
 -- 索引建在 _init_sync 里：老库要先补 app_id 列，DDL 里直接建会因缺列失败
--- users / tokens 已随账号体系移除（docs/36 Q6）：_init_sync 会 drop 老库里的这两张表
+-- users / tokens 已随账号体系移除（docs/02_architecture Q6）：_init_sync 会 drop 老库里的这两张表
 
 create table if not exists messages (
     id          bigserial primary key,
@@ -87,7 +101,7 @@ class Database:
                 cur.execute(f"create schema if not exists {self.schema}")
                 cur.execute(f"set search_path to {self.schema}")
                 cur.execute(DDL)
-                # 账号体系已移除（docs/36 Q6）：先摘外键，再按依赖顺序 drop 两张表；老会话的 user_id 原样保留
+                # 账号体系已移除（docs/02_architecture Q6）：先摘外键，再按依赖顺序 drop 两张表；老会话的 user_id 原样保留
                 cur.execute("alter table sessions drop constraint if exists sessions_user_id_fkey")
                 cur.execute("drop table if exists tokens")
                 cur.execute("drop table if exists users")
@@ -99,11 +113,27 @@ class Database:
                 if cur.fetchone() is None:
                     cur.execute("alter table sessions add column if not exists app_id text not null default 'demo'")
                     cur.execute("alter table sessions add column if not exists tenant_id text")
-                    # 索引定义变了（多 app_id）：老库这里一次性重建
-                    cur.execute("drop index if exists idx_sessions_user")
+                # projects 迁移（docs/01_product_framework §3.7）：先补可空列，回填默认项目，再加 NOT NULL + 外键
+                cur.execute(
+                    "select 1 from information_schema.columns"
+                    " where table_schema = current_schema() and table_name = 'sessions' and column_name = 'project_id'"
+                )
+                if cur.fetchone() is None:
+                    cur.execute("alter table sessions add column if not exists project_id text")
+                self._backfill_default_projects(cur)
+                cur.execute("alter table sessions alter column project_id set not null")
+                cur.execute(
+                    "select 1 from pg_constraint where conname = 'sessions_project_id_fkey'"
+                )
+                if cur.fetchone() is None:
+                    cur.execute(
+                        "alter table sessions add constraint sessions_project_id_fkey"
+                        " foreign key (project_id) references projects(id) on delete cascade"
+                    )
+                cur.execute("drop index if exists idx_sessions_user")
                 cur.execute(
                     "create index if not exists idx_sessions_user"
-                    " on sessions(user_id, app_id, updated_at desc)"
+                    " on sessions(user_id, project_id, updated_at desc)"
                 )
         finally:
             conn.close()
@@ -114,6 +144,23 @@ class Database:
             connect_timeout=8,
             options=f"-c search_path={self.schema},public",
         )
+
+    @staticmethod
+    def _backfill_default_projects(cur: Any) -> None:
+        """给没有 project_id 的老会话补默认项目「未归类」（幂等：id 由 uid 派生）。"""
+        import hashlib
+
+        cur.execute(
+            "select distinct user_id from sessions where project_id is null and user_id is not null"
+        )
+        for (uid,) in cur.fetchall():
+            pid = "p_" + hashlib.sha256(f"{uid}:default".encode()).hexdigest()[:12]
+            cur.execute(
+                "insert into projects (id, user_id, name, description) values (%s, %s, %s, '')"
+                " on conflict (id) do nothing",
+                (pid, uid, "未归类"),
+            )
+            cur.execute("update sessions set project_id = %s where user_id = %s and project_id is null", (pid, uid))
 
     async def init(self) -> None:
         await anyio.to_thread.run_sync(self._init_sync)

@@ -1,17 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import * as api from '../api';
-import { Badge, Empty, Notice, Spinner } from '../components/ui';
+import { Badge, Empty, Field, Modal, Notice, Spinner } from '../components/ui';
 import { Markdown } from '../components/Markdown';
-import { PlusIcon, RefreshIcon, SendIcon, StopIcon } from '../components/icons';
-import { errorHint, pretty, stopReasonText, timeStr, truncate } from '../format';
-import type {
-  AppItem,
-  ChatEvent,
-  RunRecord,
-  SessionInfo,
-  SessionSummary,
-  TraceEntry,
-} from '../types';
+import { SendIcon, StopIcon } from '../components/icons';
+import { DOC_NAME_ERROR, docFileName, errorHint, fileStamp, pretty, stopReasonText, timeStr, truncate } from '../format';
+import { useProject } from '../components/ProjectLayout';
+import type { ChatEvent, RunRecord, SessionInfo, TraceEntry } from '../types';
 
 interface Msg {
   id: string;
@@ -27,11 +22,10 @@ interface RawEvent {
   data: ChatEvent;
 }
 
-// 示例问题用 pi 的技能命令语法 /skill:<name>：带前缀才会展开 SKILL.md 触发 skill_invoked
 const SUGGESTIONS = [
-  { label: 'MCP + 技能全链路', text: '/skill:calculator 帮我算一下 3*7+1，并查询北京天气' },
-  { label: '仅技能', text: '/skill:calculator 帮我算一下 3*7+1 是多少' },
-  { label: '纯对话', text: '你好，简单介绍一下你能做什么' },
+  { label: '总结文档', text: '总结当前项目文档的要点' },
+  { label: '起草方案', text: '帮我起草一份项目方案' },
+  { label: '看文件', text: '列出这个项目的文件' },
 ];
 
 /** 历史 run 的事件 → 与实时轨迹同一套渲染结构 */
@@ -82,20 +76,16 @@ function runToTrace(run: RunRecord | undefined): TraceEntry[] {
   return out;
 }
 
-const fmtTime = (iso: string) => {
-  const d = new Date(iso);
-  return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(
-    d.getHours(),
-  ).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-};
+/** 会话页（docs/04_ui_ux_design §2.2）：消息 + 轨迹两栏；会话列表在侧栏，会话必须挂在项目下 */
+export default function ChatPage() {
+  const { pid = '', sid } = useParams();
+  const navigate = useNavigate();
+  const { canRequest, reloadSessions } = useProject();
 
-export default function ChatPage({ appId, apps }: { appId: string; apps: AppItem[] }) {
-  const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [sessionLoading, setSessionLoading] = useState(false);
-  const [sessionError, setSessionError] = useState<{ code: string; message: string; hint: string } | null>(
-    null,
-  );
+  const [sessionMissing, setSessionMissing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [messages, setMessages] = useState<Msg[]>([]);
   const [trace, setTrace] = useState<TraceEntry[]>([]);
@@ -106,40 +96,33 @@ export default function ChatPage({ appId, apps }: { appId: string; apps: AppItem
 
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
-  const [appNotice, setAppNotice] = useState<string | null>(null);
-  const [runError, setRunError] = useState<{ code: string; message: string; hint: string } | null>(null);
-  const [lastRun, setLastRun] = useState<{ runId?: string; stopReason?: string; usage?: unknown } | null>(
-    null,
-  );
+  const [runError, setRunError] = useState<string | null>(null);
+  const [lastRun, setLastRun] = useState<{ runId?: string; stopReason?: string; usage?: unknown } | null>(null);
+
+  const [docModal, setDocModal] = useState<{ msgId: string; text: string } | null>(null);
+  const [docName, setDocName] = useState('');
+  const [docError, setDocError] = useState<string | null>(null);
+  const [savingDoc, setSavingDoc] = useState(false);
+  const [savedDocs, setSavedDocs] = useState<Record<string, string>>({});
 
   const abortRef = useRef<AbortController | null>(null);
-  const bootRef = useRef(false);
   const seenSeqRef = useRef<Set<number>>(new Set());
   const assistantIdRef = useRef<string | null>(null);
   const messageListRef = useRef<HTMLDivElement | null>(null);
-
-  /* ------------------------------ 会话列表 ------------------------------ */
-
-  const refreshSessions = useCallback(async () => {
-    try {
-      const res = await api.listSessions();
-      setSessions(res.items ?? []);
-      return res.items ?? [];
-    } catch {
-      return [];
-    }
-  }, []);
+  const skipLoadRef = useRef<string | null>(null);
+  const lastSentRef = useRef('');
 
   const loadDetail = useCallback(async (id: string) => {
     setSessionLoading(true);
-    setSessionError(null);
+    setLoadError(null);
+    setSessionMissing(false);
     try {
       const detail = await api.getSessionDetail(id);
       setSession({
         sessionId: detail.sessionId,
         status: 'ready',
         title: detail.title,
-        appId: detail.appId,
+        projectId: detail.projectId,
       } as SessionInfo);
       setMessages(
         detail.messages.map((m) => ({
@@ -154,61 +137,44 @@ export default function ChatPage({ appId, apps }: { appId: string; apps: AppItem
       setRawEvents([]);
       setLastRun(
         detail.runs.length
-          ? { runId: detail.runs[detail.runs.length - 1].runId, stopReason: detail.runs[detail.runs.length - 1].stopReason ?? undefined }
+          ? {
+              runId: detail.runs[detail.runs.length - 1].runId,
+              stopReason: detail.runs[detail.runs.length - 1].stopReason ?? undefined,
+            }
           : null,
       );
     } catch (e) {
       const err = e as api.ApiError;
-      setSessionError({ code: err.code ?? 'UNKNOWN', message: err.message, hint: errorHint(err.code ?? '') });
+      if (err.status === 404) setSessionMissing(true);
+      else setLoadError(err.message);
     } finally {
       setSessionLoading(false);
     }
   }, []);
 
-  const openSession = useCallback(async () => {
-    setSessionLoading(true);
-    setSessionError(null);
-    try {
-      const created = await api.createSession({ title: '新会话', appId });
-      setSession(created);
+  useEffect(() => {
+    if (!sid) {
+      setSession(null);
       setMessages([]);
       setTrace([]);
       setRuns([]);
       setRawEvents([]);
-      setThinking('');
-      setRunError(null);
-      setLastRun(null);
-      await refreshSessions();
-      return created;
-    } catch (e) {
-      const err = e as api.ApiError;
-      setSessionError({
-        code: err.code ?? 'UNKNOWN',
-        message: err.message,
-        hint: errorHint(err.code ?? ''),
-      });
-      return null;
-    } finally {
-      setSessionLoading(false);
+      setSessionMissing(false);
+      setLoadError(null);
+      return;
     }
-  }, [refreshSessions, appId]);
-
-  useEffect(() => {
-    if (bootRef.current) return; // 严格模式双跑守卫
-    bootRef.current = true;
-    void (async () => {
-      const items = await refreshSessions();
-      if (items.length) await loadDetail(items[0].sessionId);
-      else await openSession();
-    })();
-  }, [refreshSessions, loadDetail, openSession]);
+    // 新会话刚建好、URL 只是换了个 sid：别把刚发出的消息重新从后端覆盖一遍
+    if (skipLoadRef.current === sid) {
+      skipLoadRef.current = null;
+      return;
+    }
+    void loadDetail(sid);
+  }, [sid, loadDetail]);
 
   useEffect(() => {
     const el = messageListRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, thinking]);
-
-  /* ------------------------------ 事件处理 ------------------------------ */
 
   const ensureAssistant = useCallback((): string => {
     if (assistantIdRef.current) return assistantIdRef.current;
@@ -346,7 +312,7 @@ export default function ChatPage({ appId, apps }: { appId: string; apps: AppItem
         }
         case 'run_error': {
           const code = String(data.code ?? 'RUN_ERROR');
-          setRunError({ code, message: String(data.message ?? '未知错误'), hint: errorHint(code) });
+          setRunError(`${String(data.message ?? '未知错误')}（${errorHint(code)}）`);
           break;
         }
         case 'done': {
@@ -368,19 +334,28 @@ export default function ChatPage({ appId, apps }: { appId: string; apps: AppItem
     [ensureAssistant, session],
   );
 
-  /* -------------------------------- 发送 -------------------------------- */
-
   const send = useCallback(
     async (raw?: string) => {
       const text = (raw ?? input).trim();
-      if (!text || streaming) return;
+      if (!text || streaming || !canRequest) return;
 
-      let sess = session;
-      if (!sess) {
-        sess = await openSession();
-        if (!sess) return;
+      // 打开已有会话时可能还没拉完 detail：直接按 URL 的 sid 发，别误建新会话
+      let sessionId = session?.sessionId ?? sid ?? null;
+      if (!sessionId) {
+        try {
+          const created = await api.createSession({ projectId: pid });
+          setSession(created);
+          skipLoadRef.current = created.sessionId;
+          sessionId = created.sessionId;
+          navigate(`/projects/${pid}/chat/${created.sessionId}`, { replace: true });
+          void reloadSessions();
+        } catch (e) {
+          setRunError(`会话创建失败：${(e as Error).message}`);
+          return;
+        }
       }
 
+      lastSentRef.current = text;
       setRunError(null);
       setThinking('');
       setInput('');
@@ -389,7 +364,6 @@ export default function ChatPage({ appId, apps }: { appId: string; apps: AppItem
       seenSeqRef.current = new Set();
       setTrace([]);
       setRawEvents([]);
-
       setMessages((prev) => [...prev, { id: `u_${Date.now()}`, role: 'user', text, at: Date.now() }]);
 
       const controller = new AbortController();
@@ -398,24 +372,23 @@ export default function ChatPage({ appId, apps }: { appId: string; apps: AppItem
 
       try {
         await api.streamChat(
-          { sessionId: sess.sessionId, message: text, requestId },
+          { sessionId, message: text, requestId },
           { onEvent: handleEvent },
           controller.signal,
         );
       } catch (e) {
         if ((e as Error).name !== 'AbortError') {
           const err = e as api.ApiError;
-          const code = err.code ?? 'UNKNOWN';
-          setRunError({ code, message: err.message, hint: errorHint(code) });
+          setRunError(`${err.message}（${errorHint(err.code ?? '')}）`);
         }
       } finally {
         setStreaming(false);
         abortRef.current = null;
         setMessages((prev) => prev.map((m) => (m.streaming ? { ...m, streaming: false } : m)));
-        void refreshSessions();
+        void reloadSessions();
       }
     },
-    [input, streaming, session, openSession, handleEvent, refreshSessions],
+    [input, streaming, canRequest, session, sid, pid, navigate, handleEvent, reloadSessions],
   );
 
   const stop = useCallback(() => {
@@ -425,121 +398,85 @@ export default function ChatPage({ appId, apps }: { appId: string; apps: AppItem
     setMessages((prev) => prev.map((m) => (m.streaming ? { ...m, streaming: false } : m)));
   }, []);
 
-  const selectSession = useCallback(
-    async (id: string) => {
-      if (streaming) stop();
-      await loadDetail(id);
-    },
-    [streaming, stop, loadDetail],
-  );
+  const openSaveDoc = (m: Msg) => {
+    setDocModal({ msgId: m.id, text: m.text });
+    setDocName(`${(session?.title || '新文档').replace(/[\\/:*?"<>|]/g, '-')}-${fileStamp()}.md`);
+    setDocError(null);
+  };
 
-  // 切换业务系统 = 换一套会话，禁止一个会话中途换 app（否则历史与审计错乱）
-  const appRef = useRef(appId);
-  useEffect(() => {
-    if (appRef.current === appId) return;
-    appRef.current = appId;
-    const label = apps.find((a) => a.id === appId)?.name ?? appId;
-    setAppNotice(`已切换到「${label}」系统，并新建了属于它的会话`);
-    if (streaming) stop();
-    void openSession();
-  }, [appId, apps, streaming, stop, openSession]);
+  const saveDoc = async () => {
+    if (!docModal) return;
+    const name = docFileName(docName);
+    if (!name) {
+      setDocError(DOC_NAME_ERROR);
+      return;
+    }
+    setSavingDoc(true);
+    setDocError(null);
+    try {
+      await api.createDoc(pid, { name, content: docModal.text });
+      setSavedDocs((prev) => ({ ...prev, [docModal.msgId]: name }));
+      setDocModal(null);
+    } catch (e) {
+      setDocError((e as Error).message);
+    } finally {
+      setSavingDoc(false);
+    }
+  };
 
   const skillsCount = session?.skills?.length ?? 0;
   const mcpOnline = (session?.mcpServers ?? []).filter((s) => s.state === 'connected').length;
-  const activeId = session?.sessionId ?? '';
+
+  if (sessionMissing) {
+    return (
+      <div className="page">
+        <Empty>
+          <div className="empty-title">会话不存在</div>
+          <div className="muted small">它可能已被删除，或不属于当前用户。</div>
+          <Link className="btn btn-primary" to={`/projects/${pid}/chat`}>
+            返回项目
+          </Link>
+        </Empty>
+      </div>
+    );
+  }
 
   return (
     <div className="page chat-page">
-      <header className="page-head">
-        <div>
-          <h1>智能体</h1>
-          <p className="muted">输入问题 → Pi 规划 → 技能/MCP 调用 → 最终回答（SSE 实时事件）</p>
-        </div>
-        <div className="row gap">
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => void refreshSessions()}
-            disabled={streaming}
-          >
-            <RefreshIcon /> 刷新列表
+      {loadError ? (
+        <Notice tone="error" title="会话加载失败">
+          {loadError}
+          <button type="button" className="btn btn-ghost tiny" onClick={() => sid && void loadDetail(sid)}>
+            重试
           </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => void openSession()}
-            disabled={sessionLoading || streaming}
-          >
-            {sessionLoading ? <Spinner label="建会话" /> : <><PlusIcon /> 新建会话</>}
-          </button>
-        </div>
-      </header>
-
-      {sessionError ? (
-        <Notice tone="error" title={`会话加载失败 ${sessionError.code}`} onClose={() => setSessionError(null)}>
-          {sessionError.message}
-          <div className="muted small">{sessionError.hint}</div>
-        </Notice>
-      ) : null}
-
-      {runError ? (
-        <Notice tone="error" title={`运行错误 ${runError.code}`} onClose={() => setRunError(null)}>
-          {runError.message}
-          <div className="muted small">{runError.hint}</div>
-        </Notice>
-      ) : null}
-
-      {appNotice ? (
-        <Notice tone="info" title="业务系统已切换" onClose={() => setAppNotice(null)}>
-          {appNotice}
         </Notice>
       ) : null}
 
       <div className={`agent-shell ${traceOpen ? 'trace-open' : 'trace-closed'}`}>
-        {/* 左侧：会话列表 */}
-        <aside className="sessions-panel">
-          <div className="panel-head">
-            <span>会话</span>
-            <span className="muted small">{sessions.length}</span>
-          </div>
-          <div className="session-list">
-            {sessions.length === 0 ? (
-              <div className="muted small" style={{ padding: '10px 12px' }}>
-                还没有会话，点右上角「新建会话」。
-              </div>
-            ) : null}
-            {sessions.map((s) => (
-              <button
-                key={s.sessionId}
-                type="button"
-                className={`session-item ${s.sessionId === activeId ? 'active' : ''}`}
-                onClick={() => void selectSession(s.sessionId)}
-              >
-                <span className="session-title ellipsis">{s.title || '新会话'}</span>
-                <span className="session-meta muted small">
-                  {fmtTime(s.updatedAt ?? '')} · {s.runCount ?? 0} 轮 ·{' '}
-                  {((s.tokens?.input ?? 0) + (s.tokens?.output ?? 0)).toLocaleString()} tok
-                </span>
-              </button>
-            ))}
-          </div>
-        </aside>
-
-        {/* 中间：对话 */}
         <section className="messages-card">
           <div className="panel-head">
-            <span className="ellipsis">{session?.title ?? '新会话'}</span>
-            <span className="muted small mono">
-              {session?.sessionId ?? '—'} · {session?.appId ?? '—'} · {skillsCount} 技能 · MCP {mcpOnline}
+            <span className="ellipsis">{session?.title || '新会话'}</span>
+            <span className="muted small mono ellipsis">
+              {session?.sessionId ?? '未开始'} · {skillsCount} 技能 · MCP {mcpOnline}
               {lastRun?.stopReason ? ` · 上一轮 ${stopReasonText(lastRun.stopReason)}` : ''}
             </span>
           </div>
 
           <div className="messages" ref={messageListRef}>
-            {messages.length === 0 && !thinking ? (
+            {sessionLoading ? (
+              <>
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="bubble-row">
+                    <div className="bubble skeleton" style={{ height: 68, width: i % 2 ? '48%' : '64%' }} />
+                  </div>
+                ))}
+              </>
+            ) : null}
+
+            {!sessionLoading && messages.length === 0 && !thinking ? (
               <Empty>
-                <div className="empty-title">开始一轮对话</div>
-                <div>选一个示例直接跑通链路，或在下方向输入框提问。</div>
+                <div className="empty-title">开始第一轮对话</div>
+                <div className="muted small">选择一个问题开始，或在下方输入。</div>
                 <div className="suggest-grid">
                   {SUGGESTIONS.map((s) => (
                     <button
@@ -547,7 +484,7 @@ export default function ChatPage({ appId, apps }: { appId: string; apps: AppItem
                       type="button"
                       className="suggest"
                       onClick={() => void send(s.text)}
-                      disabled={streaming}
+                      disabled={streaming || !canRequest}
                     >
                       <span className="suggest-label">{s.label}</span>
                       <span className="suggest-text mono">{s.text}</span>
@@ -576,6 +513,29 @@ export default function ChatPage({ appId, apps }: { appId: string; apps: AppItem
                       m.text
                     )}
                   </div>
+                  {m.role === 'assistant' && !m.streaming && m.text ? (
+                    <div className="bubble-actions">
+                      <button
+                        type="button"
+                        className="btn btn-link"
+                        onClick={() => void navigator.clipboard?.writeText(m.text)}
+                      >
+                        复制
+                      </button>
+                      {savedDocs[m.id] ? (
+                        <Link
+                          className="btn btn-link"
+                          to={`/projects/${pid}/docs/${encodeURIComponent(savedDocs[m.id])}`}
+                        >
+                          已存为文档 · 打开
+                        </Link>
+                      ) : (
+                        <button type="button" className="btn btn-link" onClick={() => openSaveDoc(m)}>
+                          存为文档
+                        </button>
+                      )}
+                    </div>
+                  ) : null}
                 </div>
                 {m.role === 'user' ? <span className="avatar me">我</span> : null}
               </div>
@@ -587,13 +547,27 @@ export default function ChatPage({ appId, apps }: { appId: string; apps: AppItem
                 <pre>{thinking}</pre>
               </details>
             ) : null}
+
+            {runError ? (
+              <div className="bubble-error">
+                消息发送失败：{runError}
+                <button
+                  type="button"
+                  className="btn btn-link"
+                  disabled={streaming}
+                  onClick={() => void send(lastSentRef.current)}
+                >
+                  重试
+                </button>
+              </div>
+            ) : null}
           </div>
 
           <div className="composer">
             <div className="composer-box">
               <textarea
                 className="composer-input"
-                placeholder="输入问题，Enter 发送 / Shift+Enter 换行"
+                placeholder={canRequest ? '输入问题，Enter 发送 / Shift+Enter 换行' : '需要先带身份进入（见顶部提示）'}
                 value={input}
                 rows={2}
                 onChange={(e) => setInput(e.target.value)}
@@ -604,7 +578,7 @@ export default function ChatPage({ appId, apps }: { appId: string; apps: AppItem
                     void send();
                   }
                 }}
-                disabled={streaming}
+                disabled={streaming || !canRequest}
               />
               <div className="composer-actions">
                 <span className="composer-hint">Enter 发送 · Shift+Enter 换行</span>
@@ -617,7 +591,7 @@ export default function ChatPage({ appId, apps }: { appId: string; apps: AppItem
                     type="button"
                     className="btn btn-primary"
                     onClick={() => void send()}
-                    disabled={!input.trim()}
+                    disabled={!input.trim() || !canRequest}
                   >
                     <SendIcon /> 发送
                   </button>
@@ -629,12 +603,11 @@ export default function ChatPage({ appId, apps }: { appId: string; apps: AppItem
                 ? `共 ${Math.max(runs.length, Math.ceil(messages.length / 2))} 轮记录；当前 ${
                     streaming ? '流式接收中' : '空闲'
                   }`
-                : '等待会话创建'}
+                : '发送后自动创建会话'}
             </div>
           </div>
         </section>
 
-        {/* 右侧：调用轨迹（默认折叠） */}
         <aside className={`trace-card ${traceOpen ? '' : 'is-collapsed'}`}>
           <button type="button" className="trace-toggle" onClick={() => setTraceOpen((v) => !v)}>
             <span className="trace-toggle-ico">{traceOpen ? '›' : '‹'}</span>
@@ -645,9 +618,7 @@ export default function ChatPage({ appId, apps }: { appId: string; apps: AppItem
           {traceOpen ? (
             <>
               <div className="trace-list">
-                {trace.length === 0 ? (
-                  <Empty>本轮还没有技能 / MCP / 模型调用记录。</Empty>
-                ) : null}
+                {trace.length === 0 ? <Empty>本轮还没有技能 / MCP / 模型调用记录。</Empty> : null}
                 {trace.map((t) => renderTrace(t))}
               </div>
               <details className="raw-events">
@@ -668,6 +639,26 @@ export default function ChatPage({ appId, apps }: { appId: string; apps: AppItem
           ) : null}
         </aside>
       </div>
+
+      <Modal
+        open={Boolean(docModal)}
+        title="存为文档"
+        onClose={() => setDocModal(null)}
+        footer={
+          <>
+            <button type="button" className="btn btn-ghost" onClick={() => setDocModal(null)}>
+              取消
+            </button>
+            <button type="button" className="btn btn-primary" disabled={savingDoc} onClick={() => void saveDoc()}>
+              {savingDoc ? '保存中…' : '保存'}
+            </button>
+          </>
+        }
+      >
+        <Field label="文档名" hint="自动补 .md，保存在项目 docs/ 下" error={docError}>
+          <input className="input mono" value={docName} onChange={(e) => setDocName(e.target.value)} />
+        </Field>
+      </Modal>
     </div>
   );
 }

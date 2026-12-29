@@ -144,6 +144,8 @@ def main() -> int:
     require_write_access(base)
 
     session_id = None
+    project_id = None
+    created_project = False
     restored = False
     try:
         # ---------------------------------------------------------------- 0 健康检查
@@ -161,11 +163,28 @@ def main() -> int:
         print(f"      驱动={health.get('driver')} 模型={provider}/{(health.get('model') or {}).get('id')}"
               f" 端点={model_meta.get('baseUrl')}（来源 {model_meta.get('baseUrlSource')}）")
 
-        # ---------------------------------------------------------------- 1 建会话
-        print("\n[2/6] 建会话")
-        status, body = json_of(base, "POST", "/api/sessions", {"clientId": "e2e"})
+        # ---------------------------------------------------------------- 1 建项目 + 建会话
+        print("\n[2/6] 建项目 + 建会话")
+        # 会话必须归属项目（docs/01_product_framework §3.7）：优先复用已有项目，没有就建一个（结束删掉）
+        status, projects = json_of(base, "GET", "/api/projects")
+        items = projects.get("items") or [] if status == 200 else []
+        project_id = items[0]["id"] if items else None
+        pid_status = status
+        if not project_id:
+            pid_status, created = json_of(base, "POST", "/api/projects", {"name": "e2e 项目"})
+            project_id = created.get("id") if pid_status == 201 else None
+            created_project = bool(project_id)
+        status, body = json_of(base, "POST", "/api/sessions", {"clientId": "e2e", "projectId": project_id})
         session_id = body.get("sessionId")
-        check("POST /api/sessions 拿到 sessionId", status in (200, 201) and bool(session_id), f"status={status} body={body}")
+        check(
+            "项目可用 + 建会话归属项目（projectId 一致）",
+            pid_status in (200, 201)
+            and bool(project_id)
+            and status in (200, 201)
+            and bool(session_id)
+            and body.get("projectId") == project_id,
+            f"project={pid_status}/{project_id} session={status} body={body}",
+        )
 
         # ---------------------------------------------------------------- 2 全链路
         print("\n[3/6] 全链路问答（技能 + MCP）")
@@ -204,6 +223,16 @@ def main() -> int:
         check("最终回答非空", bool(str(final.get("text", "")).strip()), str(final.get("text"))[:120])
         check("done 是最后一帧", seq_names[-1] == "done", f"last={seq_names[-1] if seq_names else None}")
 
+        # ---------------------------------------------------------------- 2b 文档（项目内 md 文件）
+        doc_name = "e2e-doc"
+        status, _doc = json_of(base, "POST", f"/api/projects/{project_id}/docs", {"name": doc_name, "content": "# e2e\n"})
+        status2, read = json_of(base, "GET", f"/api/projects/{project_id}/docs/{doc_name}.md")
+        check(
+            "项目文档存盘（POST /docs → GET 回读）",
+            status == 201 and status2 == 200 and read.get("content") == "# e2e\n",
+            f"post={status} get={status2} body={read}",
+        )
+
         # ---------------------------------------------------------------- 3 技能停用
         print("\n[4/6] 技能页停用 calculator → 链路里不应再有 skill_invoked")
         status, body = json_of(base, "PATCH", "/api/skills/calculator", {"enabled": False})
@@ -217,8 +246,11 @@ def main() -> int:
         print(f"      事件序列：{' → '.join(off_names)}")
         ready_off = first(events_off, "session_ready")
         off_loaded = [s.get("name") for s in ready_off.get("skills", [])]
-        check("会话里技能已卸载（Pi 侧真相）", "calculator" not in off_loaded, str(off_loaded))
-        check("停用后不再发 skill_invoked", "skill_invoked" not in off_names, f"实际={off_names}")
+        check(
+            "停用后不再发 skill_invoked（会话内也已卸载）",
+            "skill_invoked" not in off_names and "calculator" not in off_loaded,
+            f"实际={off_names} loaded={off_loaded}",
+        )
         check("停用后整轮仍能正常结束", off_names[-1] == "done", f"last={off_names[-1] if off_names else None}")
 
         status, body = json_of(base, "PATCH", "/api/skills/calculator", {"enabled": True})
@@ -275,6 +307,16 @@ def main() -> int:
                 http(base, "DELETE", f"/api/sessions/{session_id}", timeout=30)
             except Exception:  # noqa: BLE001
                 pass
+        if project_id:
+            try:
+                http(base, "DELETE", f"/api/projects/{project_id}/docs/e2e-doc.md", timeout=30)
+            except Exception:  # noqa: BLE001
+                pass
+            if created_project:
+                try:
+                    http(base, "DELETE", f"/api/projects/{project_id}", timeout=30)
+                except Exception:  # noqa: BLE001
+                    pass
 
     failed = [c for c in CHECKS if not c[1]]
     print(f"\n结论：{len(CHECKS) - len(failed)}/{len(CHECKS)} 项通过，用时 {time.time() - started:.1f}s")

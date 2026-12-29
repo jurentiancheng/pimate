@@ -1,0 +1,143 @@
+---
+title: 数据模型与接口契约（as-built 基线）
+status: ✅ 基线 v1.0（2026-12-29，与代码一致；P0 已交付）
+date: 2026-12-29
+scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘布局。设计理由见 02_architecture.md；产品口径见 01_product_framework.md
+---
+
+# 数据模型与接口契约
+
+> 本文是**实现契约的唯一基线**：改接口先改本文，再改代码。字段名以代码为准，本文与代码不一致时按「先修文档或先修代码，同一提交内对齐」。
+
+## 1. 数据模型
+
+### 1.1 表（PG schema / SQLite 单文件，两库列集合一致，契约测试守着 `backend/tests/test_store_contract.py`）
+
+| 表 | 列 | 约束 / 索引 |
+|---|---|---|
+| `projects` | `id text pk`、`user_id text not null`、`name text not null`、`description text not null default ''`、`created_at`、`updated_at`、`archived_at`（未用，M2） | `idx_projects_user(user_id, updated_at desc)` |
+| `sessions` | `id text pk`、`user_id text not null`、`title text not null default '新会话'`、`project_id text not null → projects(id) on delete cascade`、`app_id text not null default 'demo'`（**停写，M2 drop**）、`tenant_id text`（**停写**）、`created_at`、`updated_at`、`message_count int default 0` | `idx_sessions_user(user_id, app_id, updated_at desc)`（保留原索引名） |
+| `messages` | `id` 自增、`session_id → sessions(id) on delete cascade`、`seq int`、`role text`（`user`/`assistant`）、`content text`（脱敏后全文）、`created_at` | `unique(session_id, seq)` |
+| `runs` | `id text pk`（= SSE `runId`）、`session_id → sessions`、`request_id text`、`started_at`、`ended_at`、`stop_reason`、`model_provider`、`model_id`、`input_tokens`、`output_tokens`、`duration_ms`、`error_code`、`error_message` | `idx_runs_session(session_id, started_at)` |
+| `events` | `id` 自增、`run_id → runs(id) on delete cascade`、`seq int`、`type text`、`name`、`status`、`duration_ms`、`payload`（jsonb / TEXT JSON，落库前 64KB 截断）、`created_at` | `unique(run_id, seq)`、`idx_events_run(run_id, seq)` |
+
+**方言差异**（实现集中在 `db_sqlite.py`，查询 SQL 共用）：占位符 `%s`→`?`；时间 `timestamptz`→TEXT ISO8601；`jsonb`→TEXT；`bigserial`→`INTEGER PK AUTOINCREMENT`；级联删除需 `pragma foreign_keys=on`（每连接设置）；SQLite 连接单连接 + `threading.Lock` + WAL + `busy_timeout=5000`。
+
+**迁移**：`users`/`tokens` 已 drop（`db.py` `_init_sync`，顺序：drop FK → drop tokens → drop users；PG 上线前先跑 `backend/tools/pg_archive_userids.py` 留档）。`sessions.project_id`：PG 老库补列→按用户回填默认项目→`set not null`+外键→重建索引；**SQLite 老库因不能给已有列加 NOT NULL，`project_id` 保持可空**，应用层写入一律给值（`db_sqlite.py` `_migrate`）。
+
+### 1.2 业务规则
+
+| 规则 | 说明 |
+|---|---|
+| 默认项目「未归类」 | `POST /api/sessions` 不传 `projectId` 时落到当前用户的默认项目；id = `p_` + `sha256("<uid>:default")[:12]`，幂等（改名不重建）。`ProjectService.ensure_default` |
+| 归属 | 所有查询/写入都带 `user_id`（项目、会话、文档、文件）；越权与不存在同 `404 SESSION_NOT_FOUND` / `PROJECT_NOT_FOUND` / `FILE_NOT_FOUND` |
+| 项目删除 | 级联删会话（库）+ 关闭内存会话 + 删 `users/<uid>/projects/<pid>/` 目录 |
+| 会话删除 | 删库行（级联 messages/runs/events）+ 删磁盘三处：`pi-sessions/*_<sid>.jsonl`、`logs/<sid>.jsonl`、`agents/<sid>/`（失败只打日志，不回滚库里已删） |
+| 文档 / 文件 | **不建表**：`users/<uid>/projects/<pid>/docs/*.md` 即文档，其他文件是只读项目文件（文件即事实源） |
+| 文档名 | trim 1–80 字符，自动补 `.md`，拒 `/`、`\`、`..`、以 `.` 开头（`DOC_NAME_INVALID`）；重名 `DOC_EXISTS`（409） |
+| 路径安全 | 文件读写一律在项目目录内解析：越界/绝对路径/`..` → `400 PATH_INVALID`，符号链接逃逸 → `403 PATH_FORBIDDEN`；写只允许 `.md`（`FILE_NOT_WRITABLE` 403）；读 >512KB 或非 UTF-8 → `isText:false, content:null`；文件树隐藏 `.` 开头条目 |
+| 项目说明 | `AGENTS.md` 由 `name`/`description` 生成；建/改说明后空闲会话就地重启，busy 会话 `pendingRestart` |
+| 会话恢复 | 进程内无会话时从库恢复（`load_session`）；所属项目已被删则 404；pi 上下文靠 `--session-id`/`--session-dir` 续 |
+
+### 1.3 磁盘布局（路径唯一生成点 `Settings.user_runtime(uid)`）
+
+```text
+<PI_RUNTIME_DIR>/
+  skills/  skills-disabled/  skills.registry.json  mcp.json    # 实例级（全 uid 共享，写权限看 WRITE_USER_IDS）
+  logs/openapi-audit-YYYYMMDD.jsonl                            # 开放 API 审计（跨用户账本）
+  users/<uid>/                                                  # 目录 0700
+    projects/<pid>/{AGENTS.md, docs/*.md, …}                   # 项目目录（文件根）
+    agents/<sid>/{models.json, mcp.json, skills/, AGENTS.md}   # 每会话配置（close/删除时清理）
+    pi-sessions/<ts>_<sid>.jsonl                               # pi 原生上下文（含原文，不脱敏）
+    logs/<sid>.jsonl                                           # 原始 RPC 帧（排障第一现场）
+```
+
+## 2. 控制台 API（`/api/*`）
+
+身份：`gateway` 必须带 `X-User-Id`（`/api/health` 例外，身份可选）；`local` 恒 `local`。缺失/非法 uid → 401 `UNAUTHORIZED`。写实例配置（skills / mcp）需 `WRITE_USER_IDS`（local 恒可写），否则 403 `FORBIDDEN`。非受信来源在 gateway 下 404（`PI_TRUSTED_NETS`）。
+
+| 方法 | 路径 | 请求 | 响应 / 说明 |
+|---|---|---|---|
+| GET | `/api/health` | — | `{status,driver,effectiveDriver,pi,model,sessions,auth:{mode,hmac,schema,canWrite},skills,mcp,env,mcpErrors,piNote}`。`canWrite`：带合法 uid 时是否在写白名单，不带身份 `false` |
+| GET | `/api/projects` | — | `{items:[{id,name,description,createdAt,updatedAt}]}`（当前用户的） |
+| POST | `/api/projects` | `{name, description?}` | 201 单对象；`PROJECT_NAME_INVALID` 400 |
+| GET | `/api/projects/{pid}` | — | 单对象；404 `PROJECT_NOT_FOUND` |
+| PATCH | `/api/projects/{pid}` | `{name?, description?}` | 单对象；改说明会重启空闲会话 |
+| DELETE | `/api/projects/{pid}` | — | 204（删库 + 内存会话 + 目录） |
+| GET | `/api/projects/{pid}/files` | — | `{items:[{path,name,kind:'dir'|'file',size?,children?}]}`（嵌套树，跳过 `.` 开头） |
+| GET | `/api/projects/{pid}/file?path=` | — | `{path,name,size,isText,content}`；越界 400/403 |
+| PUT | `/api/projects/{pid}/file?path=` | `{content}` | 仅 `.md`；否则 403 `FILE_NOT_WRITABLE`；越界 400 |
+| GET | `/api/projects/{pid}/docs` | — | `{items:[{name}]}` |
+| POST | `/api/projects/{pid}/docs` | `{name, content?}` | 201 `{name}`；重名 409 `DOC_EXISTS` |
+| GET / PUT / DELETE | `/api/projects/{pid}/docs/{name}` | GET —；PUT `{content}`；DELETE — | `{name,content}` / `{name,content}` / 204 |
+| POST | `/api/sessions` | `{projectId?, title?, clientId?}` | 201 `SessionInfo`（含 `projectId`，**无 `appId`**）；不传 `projectId` 落默认项目 |
+| GET | `/api/sessions?projectId=` | — | `{items:[SessionSummary]}`；带 `projectId` 时先校验归属（不是自己的 → 404） |
+| GET | `/api/sessions/{sid}` | — | `SessionInfo` |
+| GET | `/api/sessions/{sid}/detail` | — | `{sessionId,title,projectId,createdAt,updatedAt,messages[],runs:[RunRecord]}`（历史时间轴） |
+| GET | `/api/sessions/{sid}/messages` | — | `{messages:[{seq,role,content,at}]}` |
+| POST | `/api/sessions/{sid}/reset` | `{}` | 清空对话（保留配置） |
+| DELETE | `/api/sessions/{sid}` | — | 204（库 + 磁盘三处） |
+| POST | `/api/chat` | `{sessionId, message, requestId?}` | **SSE**（§4）；运行中 / 会话忙 409 `SESSION_BUSY` |
+| GET | `/api/skills` | — | `{items:[SkillItem]}` |
+| POST | `/api/skills` | `{name, description, body?, files?}` | 201；`SKILL_INVALID` 400 / `SKILL_EXISTS` 409 |
+| PATCH | `/api/skills/{name}` | `{enabled}` | `{item, appliedToSessions, deferredSessions}` |
+| DELETE | `/api/skills/{name}` | — | 204 |
+| GET | `/api/mcp/servers` | — | `{items:[McpServerItem], errors?, piNote?}`（状态来自 `pi mcp list --json`） |
+| POST | `/api/mcp/servers` | `{name, transport?…}` 见 `schemas.McpServerCreateRequest` | 201；**强制 `exposure=direct`**；`MCP_INVALID` 400 |
+| PATCH / DELETE | `/api/mcp/servers/{name}` | `{enabled?, exposure?, description?…}` | `MCP_NOT_FOUND` 404 |
+| POST | `/api/mcp/servers/{name}/reconnect` | `{}` | 重启会话子进程重连 |
+
+## 3. 开放 API（`/openapi/v1/*`，对外部业务系统）
+
+鉴权：`X-User-Id` 必填；配了 `GATEWAY_HMAC_SECRET` 时必须带 `X-Auth-Ts` + `X-Auth-Sign: v1=<hex(hmac_sha256(secret, "<uid>\n<ts>"))>`（±300s，`v1=` 前缀必填），否则 401 `GATEWAY_SIG_INVALID`。限流：每 uid 60 req/min + 并发 SSE ≤4（进程内滑动窗口，单副本依赖）；体积：`message` ≤16KB、body ≤64KB（`Content-Length` 判定）；审计：`<runtime>/logs/openapi-audit-YYYYMMDD.jsonl` 每请求一行（`ts,requestId,userId,appId,method,path,status,runId,hmacOk,latencyMs,ip`；`appId` 键名遗留，值现为 projectId，M2 改名）。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/openapi/v1/sessions` | `{title?, projectId?, clientId?}` → 201（`projectId` 缺省落默认项目） |
+| GET | `/openapi/v1/sessions`、`/sessions/{sid}`、`/sessions/{sid}/messages` | 列表 / 详情 / 消息（越权 404） |
+| DELETE | `/openapi/v1/sessions/{sid}` | 204（同控制台语义，含清盘） |
+| POST | `/openapi/v1/chat` | `{sessionId, message, requestId?}` SSE（同 §4 事件）；同 `(sessionId, requestId)` 已落 `runs` → 409 `DUPLICATE_REQUEST`（查重带 `sessions.user_id` 过滤）；会话忙 409；超限 413/429 |
+| GET | `/openapi/v1/mcp-servers` | 实例级 MCP 清单：`{items:[{name,transport,url,state,exposure,tools:[name],error}], errors}`；**凭据 `env`/`headers` 永不回显** |
+| POST | `/openapi/v1/mcp-servers/{name}/probe` | 单条强制探针 → `{item, errors}`；不存在 404 `MCP_NOT_FOUND` |
+
+**已删除**：`/api/apps*`、`/openapi/v1/apps*`（业务系统维度已移除，2026-12-29 P0）。**未开放**：`/sessions/{sid}/detail`（runs/events 时间轴，M2 按需加）。
+
+## 4. SSE 事件契约（`POST /api/chat` 与 `POST /openapi/v1/chat` 共用）
+
+帧格式：`event: <name>\ndata: <json>\n\n`；每条 data 带 `seq`（从 1 递增，仅该流内）与 `runId`（`session_ready` 不带）；心跳帧是注释行 `: ping\n\n`（`PI_HEARTBEAT_SEC` 默认 15s），不占 seq。响应头 `Cache-Control: no-cache`、`X-Accel-Buffering: no`。
+
+| 事件 | data（除 `seq`/`runId`） | 何时 |
+|---|---|---|
+| `session_ready` | `{sessionId, model:{provider,id}, skills:[{name}], mcpServers:[{name,state}], driver, projectId, instructionsHash}` | 每流第一帧（不带 `runId`） |
+| `run_started` | `{requestId?, at}`（`runId` = `runs.id`） | 本轮开始 |
+| `skill_invoked` | `{skill:{name,…}, via}` | 技能被触发（只对真实加载的技能发） |
+| `mcp_call_started` | `{callId, server, tool, fullName, args}` | MCP 工具调用开始 |
+| `mcp_call_finished` | `{callId, isError, durationMs, outputText?, structuredContent?, server?, tool?, args?}` | 调用结束 |
+| `text_delta` | `{delta}` | 正文流式片段 |
+| `thinking_delta` | `{delta}` | 思考流式片段（模型开 thinking 时） |
+| `final_answer` | `{messageId, text, stopReason, truncated, usage:{input,output,totalTokens}}` | 回答定稿（历史落库映射为 `events.type=agent_call` + 一条 assistant message） |
+| `assistant` | `{usage, model, durationMs, stopReason, responseId, text}` | ⚪ 历史兼容：录制器能收（映射 `agent_call`），当前翻译层不发射 |
+| `run_error` | `{code, message, retryable}`（同错误码表，无 HTTP 语义） | 运行中出错 |
+| `done` | `{stopReason, messageCount}` | 每流最后一帧（`stopReason`: `stop` / `aborted` / `error`） |
+
+## 5. 错误码（`backend/app/errors.py`，统一体 `{"error":{"code","message","retryable"}}`）
+
+| code | HTTP | retryable | 场景 |
+|---|---|---|---|
+| `UNAUTHORIZED` / `GATEWAY_SIG_INVALID` | 401 | false | 缺/非法 `X-User-Id`；HMAC 缺头/过期/错签/前缀不是 `v1=` |
+| `FORBIDDEN` | 403 | false | gateway 非 `WRITE_USER_IDS` 写实例配置 |
+| `PATH_FORBIDDEN` / `FILE_NOT_WRITABLE` | 403 | false | 符号链接逃逸；写非 `.md` 文件 |
+| `PATH_INVALID` / `PROJECT_NAME_INVALID` / `DOC_NAME_INVALID` | 400 | false | 越界或绝对路径；名称校验失败 |
+| `SESSION_NOT_FOUND` / `PROJECT_NOT_FOUND` / `DOC_NOT_FOUND` / `FILE_NOT_FOUND` / `SKILL_NOT_FOUND` / `MCP_NOT_FOUND` | 404 | false | 不存在或越权（同码，不泄露存在性） |
+| `SESSION_BUSY` | 409 | true | 会话正在跑 |
+| `DUPLICATE_REQUEST` / `DOC_EXISTS` / `SKILL_EXISTS` | 409 | false | 幂等命中 / 重名 |
+| `SKILL_INVALID` / `MCP_INVALID` / `BAD_REQUEST` | 400 | false | 参数不合法 |
+| `PAYLOAD_TOO_LARGE` | 413 | false | 超 16KB/64KB |
+| `RATE_LIMITED` | 429 | true | openapi 频率/并发超限 |
+| `MODEL_UNAVAILABLE` / `PI_PROTOCOL_ERROR` | 502 | true | 模型侧不可用 / pi 协议错误 |
+| `PI_UNAVAILABLE` | 503 | true | pi 起不来或不可用 |
+| `INTERNAL_ERROR` | 500 | true | 兜底 |
+
+## 6. 前端契约类型
+
+`frontend/src/types.ts` 是控制台侧的字段真值来源：`Health`、`ProjectItem`、`ProjectFileNode`、`DocItem`、`ProjectFileContent`、`SessionInfo`、`SessionSummary`、`SessionDetail`、`RunRecord`/`RunEvent`、`SkillItem`、`McpServerItem`、`ChatEvent`（`seq`/`runId` + 自由字段）。`frontend/mock/server.mjs` 的响应形状与真实后端一致（含 `health.auth.canWrite`），前端独立联调用 `npm run mock`。

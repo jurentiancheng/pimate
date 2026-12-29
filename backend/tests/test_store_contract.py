@@ -1,6 +1,6 @@
 """存储契约：同一套断言跑 SQLite（必跑）与 PostgreSQL（有 DSN 时跑）。
 
-对应 docs/36 §5.4：两库表列集合一致、时间为 datetime、payload 为 dict、upsert 幂等、级联删除、重开库数据仍在。
+对应 docs/02_architecture §5.4：两库表列集合一致、时间为 datetime、payload 为 dict、upsert 幂等、级联删除、重开库数据仍在。
 """
 from __future__ import annotations
 
@@ -17,8 +17,10 @@ from app.db import Database
 from app.db_sqlite import SqliteDatabase
 
 EXPECTED_COLUMNS: dict[str, set[str]] = {
+    "projects": {"id", "user_id", "name", "description", "created_at", "updated_at", "archived_at"},
     "sessions": {
-        "id", "user_id", "title", "app_id", "tenant_id", "created_at", "updated_at", "message_count",
+        "id", "user_id", "title", "project_id", "app_id", "tenant_id",
+        "created_at", "updated_at", "message_count",
     },
     "messages": {"id", "session_id", "seq", "role", "content", "created_at"},
     "runs": {
@@ -108,9 +110,14 @@ def _columns(db: Any, table: str) -> set[str]:
 
 def _seed(db: Any) -> None:
     run(db.execute(
-        "insert into sessions (id, user_id, title, app_id, tenant_id)"
-        " values (%s, %s, %s, %s, null) on conflict (id) do nothing",
-        ("s1", "u1", "契约", "demo"),
+        "insert into projects (id, user_id, name, description) values (%s, %s, %s, %s)"
+        " on conflict (id) do nothing",
+        ("p_contract0001", "u1", "契约项目", ""),
+    ))
+    run(db.execute(
+        "insert into sessions (id, user_id, title, project_id)"
+        " values (%s, %s, %s, %s) on conflict (id) do nothing",
+        ("s1", "u1", "契约", "p_contract0001"),
     ))
     run(db.execute(
         "insert into messages (session_id, seq, role, content) values (%s, %s, 'user', %s)"
@@ -156,10 +163,11 @@ def test_upsert_is_idempotent(store):
     _seed(db)
     _seed(db)  # 第二次：on conflict do nothing 全不报错、不增行
     counts = run(db.fetchone(
-        "select (select count(*) from sessions) as s, (select count(*) from messages) as m,"
+        "select (select count(*) from projects) as p, (select count(*) from sessions) as s,"
+        " (select count(*) from messages) as m,"
         " (select count(*) from runs) as r, (select count(*) from events) as e"
     ))
-    assert counts == {"s": 1, "m": 1, "r": 1, "e": 1}
+    assert counts == {"p": 1, "s": 1, "m": 1, "r": 1, "e": 1}
     # 重复 (run_id, seq) 的 returning 不再返回行
     dup = run(db.fetchone(
         "insert into events (run_id, seq, type, payload) values (%s, %s, %s, %s::jsonb)"
@@ -192,3 +200,15 @@ def test_reopen_keeps_data(store):
         assert [e["payload"] for e in events] == [{"a": 1}]
     finally:
         again.close()
+
+
+def test_project_delete_cascades_sessions(store):
+    """项目删除 → FK 级联删掉 session/messages/runs/events（docs/01_product_framework A2 的数据面）。"""
+    db, _ = store
+    _seed(db)
+    run(db.execute("delete from projects where id = %s and user_id = %s", ("p_contract0001", "u1")))
+    counts = run(db.fetchone(
+        "select (select count(*) from sessions) as s, (select count(*) from messages) as m,"
+        " (select count(*) from runs) as r, (select count(*) from events) as e"
+    ))
+    assert counts == {"s": 0, "m": 0, "r": 0, "e": 0}

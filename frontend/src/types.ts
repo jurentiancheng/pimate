@@ -1,4 +1,4 @@
-/** 后端契约类型（唯一依据：docs/pi-integration-spec.md §4/§5） */
+/** 后端契约类型（唯一依据：docs/03_data_and_api_contract.md §4/§5） */
 
 export interface ApiErrorBody {
   error: { code: string; message: string; retryable?: boolean };
@@ -19,7 +19,7 @@ export interface Health {
   skills?: { enabled?: number; disabled?: number };
   mcp?: { servers?: number; connected?: number };
   /** 身份来源由后端 AUTH_MODE 决定：local 恒 local，gateway 认 X-User-Id */
-  auth?: { mode?: 'local' | 'gateway'; hmac?: boolean; schema?: string | null };
+  auth?: { mode?: 'local' | 'gateway'; hmac?: boolean; schema?: string | null; canWrite?: boolean };
 }
 
 export interface SessionSkillRef {
@@ -38,7 +38,7 @@ export interface SessionInfo {
   sessionId: string;
   status: string;
   title?: string;
-  appId?: string;
+  projectId?: string;
   instructionsHash?: string;
   createdAt?: string;
   messageCount?: number;
@@ -49,16 +49,36 @@ export interface SessionInfo {
   pi?: { pid?: number; restarts?: number; uptimeSec?: number };
 }
 
-/** 业务系统（apps/<id>/app.yaml）：控制台选择器与 /api/apps 的契约 */
-export interface AppItem {
+/** 项目（docs/01_product_framework §3.7）：会话、文档与文件都归项目 */
+export interface ProjectItem {
   id: string;
   name: string;
-  description: string;
-  owner: string;
-  instructionsHash: string | null;
-  /** null = 继承平台全部技能；[] = 零技能 */
-  skills: string[] | null;
-  mcp: string[] | null;
+  description?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+/** 项目文件树节点；children 只在 kind === 'dir' 时有意义 */
+export interface ProjectFileNode {
+  path: string;
+  name: string;
+  kind: 'dir' | 'file';
+  size?: number;
+  children?: ProjectFileNode[];
+}
+
+/** 文档 = 项目目录 docs/*.md，列表接口只保证文件名 */
+export interface DocItem {
+  name: string;
+}
+
+/** 后端 read_file：>512KB 或非 UTF-8 解码失败时 isText=false、content=null */
+export interface ProjectFileContent {
+  path?: string;
+  name?: string;
+  content?: string | null;
+  size?: number;
+  isText?: boolean;
 }
 
 export interface SkillItem {
@@ -149,7 +169,7 @@ export interface RunRecord {
 export interface SessionDetail {
   sessionId: string;
   title: string;
-  appId?: string;
+  projectId?: string;
   createdAt: string;
   updatedAt: string;
   messages: Array<{ seq: number; role: 'user' | 'assistant'; content: string; at: string }>;

@@ -1,16 +1,13 @@
 #!/usr/bin/env bash
-# M1 验收：`bash scripts/accept.sh <app-id> [--base URL] [--skip-mutate]`
-# 没起栈就自己拉起（复用 scripts/e2e.sh --ensure-only，不复制起栈逻辑）；
-# 断言在 backend/tools/accept_chain.py（A1–A8），产物落 docs/e2e/<app-id>/accept-<时间戳>.log。
+# P0 验收：`bash scripts/accept.sh [--base URL] [--skip-mutate] [--store pg|sqlite]`
+# 单实例（业务系统已降级为部署单位，docs/01_product_framework §3.4）；没起栈就自己拉起（复用 scripts/e2e.sh --ensure-only）。
+# 断言在 backend/tools/accept_chain.py（A1–A8），产物落 docs/e2e/accept-<时间戳>.log（.log 已 gitignore）。
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 LOG_DIR="$REPO/.dev-logs"
 mkdir -p "$LOG_DIR"
-
-APP_ID="${1:?用法: bash scripts/accept.sh <app-id> [--base URL] [--skip-mutate] [--store pg|sqlite]}"
-shift
 
 BASE=""
 SKIP_MUTATE=0
@@ -20,12 +17,12 @@ while [[ $# -gt 0 ]]; do
     --base) BASE="${2:?--base 需要 URL}"; shift 2 ;;
     --store) STORE="${2:?--store 需要 pg|sqlite}"; shift 2 ;;
     --skip-mutate) SKIP_MUTATE=1; shift ;;
-    -h|--help) sed -n '2,6p' "$0"; exit 0 ;;
-    *) echo "未知参数：$1" >&2; exit 2 ;;
+    -h|--help) sed -n '2,5p' "$0"; exit 0 ;;
+    *) echo "未知参数：$1（用法：bash scripts/accept.sh [--base URL] [--store pg|sqlite] [--skip-mutate]）" >&2; exit 2 ;;
   esac
 done
 
-OUT_DIR="docs/e2e/$APP_ID"
+OUT_DIR="docs/e2e"
 mkdir -p "$OUT_DIR"
 LOG="$OUT_DIR/accept-$(date +%Y%m%d-%H%M%S).log"
 
@@ -47,5 +44,5 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 echo "→ 目标地址：$BASE    产物：$LOG"
-python3 backend/tools/accept_chain.py --app "$APP_ID" --base "$BASE" --store "$STORE" \
+python3 backend/tools/accept_chain.py --base "$BASE" --store "$STORE" \
   $( [[ "$SKIP_MUTATE" == "1" ]] && printf '%s' --skip-mutate ) 2>&1 | tee "$LOG"

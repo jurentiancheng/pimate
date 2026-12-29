@@ -9,8 +9,31 @@ from pydantic import BaseModel, Field
 class SessionCreateRequest(BaseModel):
     title: str | None = None
     clientId: str | None = None
-    # 不传 = 落 settings.default_app_id（老前端不改也能跑）
-    appId: str | None = None
+    # 不传 = 落当前用户默认项目「未归类」（docs/01_product_framework §3.8）；传了必须是自己的项目
+    projectId: str | None = None
+
+
+class ProjectCreateRequest(BaseModel):
+    name: str
+    description: str = ""
+
+
+class ProjectPatchRequest(BaseModel):
+    name: str | None = None
+    description: str | None = None
+
+
+class DocCreateRequest(BaseModel):
+    name: str
+    content: str = ""
+
+
+class DocWriteRequest(BaseModel):
+    content: str = ""
+
+
+class FileWriteRequest(BaseModel):
+    content: str = ""
 
 
 class ChatRequest(BaseModel):

@@ -16,16 +16,15 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from .api import apps as apps_api
-from .api import chat, health, mcp, openapi, sessions, skills
+from .api import chat, health, mcp, openapi, projects as projects_api, sessions, skills
 from .api.deps import client_ip, hostname_of, is_trusted_source
 from .api.openapi import OpenApiLimiter
 from .config import Settings, get_settings
 from .db import Database
 from .db_sqlite import SqliteDatabase
 from .errors import ApiError
-from .services.apps import AppService
 from .services.mcp import McpService
+from .services.projects import ProjectService
 from .services.sessions import SessionRegistry
 from .services.skills import SkillService
 
@@ -49,14 +48,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     skills_svc = SkillService(settings)
     mcp_svc = McpService(settings)
-    apps_svc = AppService(settings)
-    # PG_DSN 非空 → PostgreSQL；否则本地 SQLite（docs/36 §5.1，替掉旧的 db=None 退化）
+    # PG_DSN 非空 → PostgreSQL；否则本地 SQLite（docs/02_architecture §5.1，替掉旧的 db=None 退化）
     db: Database | SqliteDatabase = (
         Database(settings.pg_dsn, settings.pg_schema)
         if settings.pg_dsn
         else SqliteDatabase(settings.sqlite_path)
     )
-    registry = SessionRegistry(settings, skills_svc, mcp_svc, db, apps_svc)
+    projects_svc = ProjectService(settings, db)
+    registry = SessionRegistry(settings, skills_svc, mcp_svc, db, projects_svc)
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -66,7 +65,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except Exception as exc:  # noqa: BLE001 - 起不来就别假装能登录
             target = f"PostgreSQL（PG_DSN / schema {settings.pg_schema}）" if settings.pg_dsn else str(settings.sqlite_path)
             raise RuntimeError(f"连接数据库失败：{target}：{exc}") from exc
-        # 上次进程没来得及收尾的 run 标 interrupted（docs/36 §3.4，P2-8；单副本假设 = 决策 8）
+        # 上次进程没来得及收尾的 run 标 interrupted（docs/02_architecture §3.4，P2-8；单副本假设 = 决策 8）
         try:
             await db.execute(
                 "update runs set ended_at = now(), stop_reason = 'interrupted' where ended_at is null"
@@ -77,8 +76,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         skills_svc.ensure_builtins()
         mcp_svc.ensure_defaults()
         mcp_svc.sync_to(settings.probe_agent_dir)
-        # 业务系统清单：启动即加载，坏配置在启动日志里可见
-        apps_svc.load()
         reaper = asyncio.create_task(_idle_reaper(registry))
         app.state.ready = True
         try:
@@ -95,7 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="Pi Agent Backend",
         version="1.0.0",
-        description="Pi 智能体基座 Demo 后端：技能管理 / MCP 管理 / SSE 问答",
+        description="Murre 智能体工作台后端：项目 / 会话 / 文档 / 文件 + 技能 / MCP 管理 + SSE 问答",
         lifespan=lifespan,
     )
     app.state.settings = settings
@@ -103,10 +100,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.mcp_svc = mcp_svc
     app.state.registry = registry
     app.state.db = db
-    app.state.apps = apps_svc
+    app.state.projects = projects_svc
     app.state.openapi_limiter = OpenApiLimiter()
 
-    # 请求面安全（docs/36 §3.3 / §4.3）：
+    # 请求面安全（docs/02_architecture §3.3 / §4.3）：
     # - Host 白名单：防 DNS rebinding（local 无鉴权面尤其重要）
     # - gateway 下 /api/* 只对受信来源开放（控制台是内网工具），其他来源回 404 不暴露存在
     @app.middleware("http")
@@ -125,7 +122,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 )
         if not path.startswith("/openapi/"):
             return await call_next(request)
-        # 开放 API 审计（docs/36 §6.3）：拒绝/错误也记；SSE 由流结束时的 on_close 记（要带 runId）
+        # 开放 API 审计（docs/02_architecture §6.3）：拒绝/错误也记；SSE 由流结束时的 on_close 记（要带 runId）
         started = time.monotonic()
         status = 500
         try:
@@ -148,7 +145,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     for router in (
         health.router,
-        apps_api.router,
+        projects_api.router,
         sessions.router,
         skills.router,
         mcp.router,
@@ -156,7 +153,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ):
         app.include_router(router, prefix=API_PREFIX)
 
-    # 对外开放 API：local 与 gateway 都挂；不走 /api/* 的受信来源限制（docs/36 §4.3 / Q3）
+    # 对外开放 API：local 与 gateway 都挂；不走 /api/* 的受信来源限制（docs/02_architecture §4.3 / Q3）
     app.include_router(openapi.router, prefix="/openapi/v1")
 
     # ------------------------------------------------------------ 错误处理
@@ -184,6 +181,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "health": "/api/health",
             "endpoints": [
                 "GET  /api/health",
+                "GET  /api/projects",
+                "POST /api/projects",
+                "GET  /api/projects/{pid}",
+                "PATCH /api/projects/{pid}",
+                "DEL  /api/projects/{pid}",
+                "GET  /api/projects/{pid}/files",
+                "GET  /api/projects/{pid}/file?path=",
+                "PUT  /api/projects/{pid}/file?path=",
+                "GET  /api/projects/{pid}/docs",
+                "POST /api/projects/{pid}/docs",
+                "GET  /api/projects/{pid}/docs/{name}",
+                "PUT  /api/projects/{pid}/docs/{name}",
+                "DEL  /api/projects/{pid}/docs/{name}",
                 "POST /api/sessions",
                 "GET  /api/sessions/{id}",
                 "GET  /api/sessions/{id}/messages",

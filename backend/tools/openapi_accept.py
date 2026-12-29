@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""S3 开放 API 验收断言（O1–O6）：/openapi/v1 的身份、会话、SSE、幂等、删除与审计。
+"""S3/P0 开放 API 验收断言（O1–O6）：/openapi/v1 的身份、实例级 MCP、会话（带 projectId）、SSE、幂等、删除与审计。
 
 只用标准库发 HTTP/SSE；身份走网关头 X-User-Id（gateway 形态用 E2E_USER，local 形态被忽略）。
 用法：
@@ -126,21 +126,39 @@ def main() -> int:
         check("O1 无头可达且 uid=local（local）", status == 200, f"status={status} mode={mode}")
 
     # ---------------------------------------------------------------- O2
-    status, body = json_of(base, "GET", "/openapi/v1/apps")
-    ids = [i.get("id") for i in body.get("items") or []]
-    check("O2 apps 含 demo 与 qingpu", status == 200 and {"demo", "qingpu"} <= set(ids), f"status={status} ids={ids}")
+    # 业务系统维度已移除（docs/01_product_framework §3.4）：apps 路由 404，改实例级 /mcp-servers
+    apps_status, _ = json_of(base, "GET", "/openapi/v1/apps")
+    status, body = json_of(base, "GET", "/openapi/v1/mcp-servers")
+    items = body.get("items") or []
+    field_ok = all(
+        set(i) == {"name", "transport", "url", "state", "exposure", "tools", "error"} for i in items
+    )
+    check(
+        "O2 /apps 404 且 /mcp-servers 200（字段集 7 个、无凭据）",
+        apps_status == 404 and status == 200 and "errors" in body and field_ok,
+        f"apps={apps_status} mcp={status} items={items}",
+    )
 
     created: list[str] = []
+    created_projects: list[str] = []
     try:
         # ------------------------------------------------------------ O3
-        status, s1 = json_of(base, "POST", "/openapi/v1/sessions", {"title": "openapi-accept", "appId": "demo"})
+        pstatus, project = json_of(base, "POST", "/api/projects", {"name": "openapi-accept"})
+        pid = project.get("id")
+        if pid:
+            created_projects.append(pid)
+        status, s1 = json_of(base, "POST", "/openapi/v1/sessions", {"title": "openapi-accept", "projectId": pid})
         sid = s1.get("sessionId")
         if sid:
             created.append(sid)
         check(
-            "O3 建会话 201",
-            status == 201 and bool(sid) and s1.get("appId") == "demo" and s1.get("userId") == USER,
-            f"status={status} body={s1}",
+            "O3 建项目 + 建会话 201（projectId 一致）",
+            pstatus == 201
+            and status == 201
+            and bool(sid)
+            and s1.get("projectId") == pid
+            and s1.get("userId") == USER,
+            f"project={pstatus} status={status} body={s1}",
         )
         if not sid:
             raise SystemExit(1)
@@ -177,6 +195,11 @@ def main() -> int:
         for sid in created:
             try:
                 http(base, "DELETE", f"/openapi/v1/sessions/{sid}", timeout=30)
+            except (urllib.error.URLError, OSError):
+                pass
+        for pid in created_projects:
+            try:
+                http(base, "DELETE", f"/api/projects/{pid}", timeout=30)
             except (urllib.error.URLError, OSError):
                 pass
 

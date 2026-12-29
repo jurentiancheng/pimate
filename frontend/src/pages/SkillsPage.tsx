@@ -21,7 +21,7 @@ const EMPTY_FORM: FormState = {
   files: [{ path: 'scripts/run.sh', content: '#!/usr/bin/env bash\necho "hello skill"\n' }],
 };
 
-export default function SkillsPage() {
+export default function SkillsPage({ readOnly = false }: { readOnly?: boolean }) {
   const [items, setItems] = useState<SkillItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ code: string; message: string; hint: string } | null>(null);
@@ -131,27 +131,29 @@ export default function SkillsPage() {
   const enabledCount = items.filter((i) => i.enabled).length;
 
   return (
-    <div className="page">
-      <header className="page-head">
-        <div>
-          <h1>技能管理</h1>
-          <p className="muted">
-            技能 = 目录 + <Code>SKILL.md</Code>；启停通过 <Code>skills/ ↔ skills-disabled/</Code> 移动实现，
-            停用后需重启会话才彻底不可见（Pi 只在启动时扫描）。
-          </p>
-        </div>
-        <div className="row gap">
-          <Badge tone="warn">平台级配置</Badge>
-          <Badge tone="ok">{enabledCount} 启用</Badge>
-          <Badge tone="neutral">{items.length - enabledCount} 停用</Badge>
-          <button type="button" className="btn btn-ghost" onClick={() => void load()} disabled={loading}>
-            <RefreshIcon /> 刷新
-          </button>
-          <button type="button" className="btn btn-primary" onClick={() => setModalOpen(true)}>
-            <PlusIcon /> 注册技能
-          </button>
-        </div>
-      </header>
+    <div className="embed-page">
+      <div className="row gap embed-toolbar">
+        <Badge tone="warn">实例级配置</Badge>
+        <Badge tone="ok">{enabledCount} 启用</Badge>
+        <Badge tone="neutral">{items.length - enabledCount} 停用</Badge>
+        <span className="spacer" />
+        <button type="button" className="btn btn-ghost" onClick={() => void load()} disabled={loading}>
+          <RefreshIcon /> 刷新
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={readOnly}
+          title={readOnly ? '需要写权限' : undefined}
+          onClick={() => setModalOpen(true)}
+        >
+          <PlusIcon /> 注册技能
+        </button>
+      </div>
+      <p className="muted small">
+        技能 = 目录 + <Code>SKILL.md</Code>；启停通过 <Code>skills/ ↔ skills-disabled/</Code> 移动实现，
+        停用后需重启会话才彻底不可见（Pi 只在启动时扫描）。
+      </p>
 
       {error ? (
         <Notice tone="error" title={`操作失败 ${error.code}`} onClose={() => setError(null)}>
@@ -179,12 +181,14 @@ export default function SkillsPage() {
                 {item.source ?? 'registered'}
               </Badge>
               <span className="spacer" />
-              <Toggle
-                checked={item.enabled}
-                disabled={busyName === item.name}
-                label={`切换 ${item.name} 启停`}
-                onChange={(next) => void toggle(item, next)}
-              />
+              <span title={readOnly ? '需要写权限' : undefined}>
+                <Toggle
+                  checked={item.enabled}
+                  disabled={readOnly || busyName === item.name}
+                  label={`切换 ${item.name} 启停`}
+                  onChange={(next) => void toggle(item, next)}
+                />
+              </span>
             </div>
 
             <p className="item-desc" title={item.description}>
@@ -202,7 +206,8 @@ export default function SkillsPage() {
               <button
                 type="button"
                 className="btn btn-link danger"
-                disabled={busyName === item.name}
+                disabled={readOnly || busyName === item.name}
+                title={readOnly ? '需要写权限' : undefined}
                 onClick={() => void remove(item)}
               >
                 <TrashIcon /> 删除

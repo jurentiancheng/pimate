@@ -83,6 +83,47 @@ export function LinkIcon() {
   );
 }
 
+export function FolderIcon() {
+  return (
+    <svg {...box}>
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
+    </svg>
+  );
+}
+
+export function DocIcon() {
+  return (
+    <svg {...box}>
+      <path d="M7 3h7l4 4v14H7V3Zm7 0v4h4" />
+    </svg>
+  );
+}
+
+export function FileIcon() {
+  return (
+    <svg {...box}>
+      <path d="M7 3h7l4 4v14H7V3Zm7 0v4h4M10 12h5M10 16h5" />
+    </svg>
+  );
+}
+
+export function SettingsIcon() {
+  return (
+    <svg {...box}>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 3v2.5M12 18.5V21M4.2 7.5l2.2 1.2M17.6 15.3l2.2 1.2M4.2 16.5l2.2-1.2M17.6 8.7l2.2-1.2" />
+    </svg>
+  );
+}
+
+export function SwitchIcon() {
+  return (
+    <svg {...box}>
+      <path d="M4 8h13l-3-3M20 16H7l3 3" />
+    </svg>
+  );
+}
+
 export function LogoMark() {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">

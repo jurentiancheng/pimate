@@ -5,7 +5,7 @@ import App from './App';
 import { captureUidFromUrl } from './identity';
 import './styles.css';
 
-// 身份入口（docs/36 §4.6）：渲染前把地址栏 ?uid= 收进 sessionStorage 并从地址栏去掉
+// 身份入口（docs/02_architecture §4.6）：渲染前把地址栏 ?uid= 收进 sessionStorage 并从地址栏去掉
 captureUidFromUrl(
   window.location.search,
   sessionStorage,

@@ -1,5 +1,5 @@
 /**
- * 身份入口纯函数用例（docs/39 §2.5 U2/U3/U9）：`node --experimental-strip-types --test src/identity.test.ts`。
+ * 身份入口纯函数用例（docs/05_security_and_identity.md §8）：`node --experimental-strip-types --test src/identity.test.ts`。
  * 不引浏览器/jsdom：`captureUidFromUrl` 的 storage 与 replaceUrl 都是注入的。
  */
 import test from 'node:test';

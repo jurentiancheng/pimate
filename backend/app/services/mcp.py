@@ -20,7 +20,6 @@ from ..config import Settings
 from ..errors import ApiError
 from ..pi.proc import build_env
 from ..pi.translator import normalize_server_name
-from .apps import AppSpec
 
 SERVER_NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 # 列表接口回显的凭据占位符；写回时会被过滤掉，不会覆盖真实值
@@ -185,18 +184,16 @@ class McpService:
         del servers[name]
         self.save_config(cfg)
 
-    def sync_to(self, agent_dir: Path, app: AppSpec | None = None) -> None:
-        """把 mcp.json 复制进会话 agent-dir（用户级作用域，绕开 project trust）。
+    def sync_to(self, agent_dir: Path) -> None:
+        """把全局 mcp.json 复制进会话 agent-dir（用户级作用域，绕开 project trust）。
 
-        app 声明了 `mcp` 文件就用该文件（app 覆盖），否则用全局 runtime/mcp.json。
+        业务系统维度已移除（docs/01_product_framework §3.4）：实例级只有一份 MCP 配置，不再有 app 覆盖。
         """
         agent_dir.mkdir(parents=True, exist_ok=True)
         dest = agent_dir / "mcp.json"
-        if app is not None and app.mcp_path is not None:
-            dest.write_text(app.mcp_path.read_text(encoding="utf-8"), encoding="utf-8")
-        else:
-            cfg = self.load_config()
-            dest.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        dest.write_text(
+            json.dumps(self.load_config(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
         dest.chmod(0o600)  # 用户级文件，可能含 MCP 凭据
 
     # --------------------------------------------------------------- 真实状态查询

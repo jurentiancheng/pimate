@@ -1,6 +1,6 @@
 """SQLite 存储：与 Database 同三方法（execute / fetchall / fetchone），方言翻译集中在这里。
 
-- stdlib sqlite3 + anyio.to_thread；单连接 + Lock + WAL（docs/36 §5.1）。
+- stdlib sqlite3 + anyio.to_thread；单连接 + Lock + WAL（docs/02_architecture §5.1）。
 - 方言：`%s` → `?`；注册返回 ISO 字符串的 now()；去 `::jsonb` cast；读回时时间列转 datetime、payload 转 dict
   （保证 services/history.py 的 `.isoformat()` 与 payload 透传不改）。
 - isolation_level=None（autocommit）：与 PG 侧 autocommit 语义一致，kill -9 后已提交数据仍在。
@@ -22,10 +22,24 @@ Fetch = Literal["all", "one", "none"]
 # integer primary key autoincrement / text ISO8601 / text
 _TS_DEFAULT = "default (strftime('%Y-%m-%dT%H:%M:%f','now') || '+00:00')"
 DDL = f"""
+-- 项目（docs/01_product_framework §3.7）：应用层一等实体；会话必须挂项目
+create table if not exists projects (
+    id             text primary key,
+    user_id        text not null,
+    name           text not null,
+    description    text not null default '',
+    created_at     text not null {_TS_DEFAULT},
+    updated_at     text not null {_TS_DEFAULT},
+    archived_at    text
+);
+create index if not exists idx_projects_user on projects(user_id, updated_at desc);
+
 create table if not exists sessions (
     id             text primary key,
     user_id        text not null,
     title          text not null default '新会话',
+    project_id     text not null references projects(id) on delete cascade,
+    -- app_id / tenant_id：业务系统维度已移除（docs/01_product_framework §3.4），列保留不写，M2 再 drop
     app_id         text not null default 'demo',
     tenant_id      text,
     created_at     text not null {_TS_DEFAULT},
@@ -73,7 +87,7 @@ create table if not exists events (
     unique (run_id, seq)
 );
 create index if not exists idx_events_run on events(run_id, seq);
-create index if not exists idx_sessions_user on sessions(user_id, app_id, updated_at desc);
+create index if not exists idx_sessions_user on sessions(user_id, project_id, updated_at desc);
 """
 
 TIME_COLUMNS = {"created_at", "updated_at", "started_at", "ended_at"}
@@ -118,8 +132,37 @@ class SqliteDatabase:
         conn.execute("pragma busy_timeout=5000")
         conn.create_function("now", 0, _now_iso)
         conn.executescript(DDL)
-        conn.execute("pragma user_version=1")
+        self._migrate(conn)
+        conn.execute("pragma user_version=2")
         self._conn = conn
+
+    @staticmethod
+    def _migrate(conn: sqlite3.Connection) -> None:
+        """老库补 project_id 并回填默认项目（docs/01_product_framework §3.7）；SQLite 不支持给已有列加 NOT NULL，
+        老库该列保持可空，写入侧一律给值（新库 DDL 是 NOT NULL）。"""
+        import hashlib
+
+        columns = {row["name"] for row in conn.execute("pragma table_info(sessions)")}
+        if "project_id" not in columns:
+            conn.execute("alter table sessions add column project_id text")
+        missing = conn.execute(
+            "select distinct user_id from sessions where project_id is null and user_id is not null"
+        ).fetchall()
+        for (uid,) in missing:
+            pid = "p_" + hashlib.sha256(f"{uid}:default".encode()).hexdigest()[:12]
+            conn.execute(
+                "insert into projects (id, user_id, name, description) values (?, ?, ?, '')"
+                " on conflict (id) do nothing",
+                (pid, uid, "未归类"),
+            )
+            conn.execute(
+                "update sessions set project_id = ? where user_id = ? and project_id is null", (pid, uid)
+            )
+        # 老索引定义含 app_id：同名索引不会被 if not exists 重建，这里显式重建
+        conn.execute("drop index if exists idx_sessions_user")
+        conn.execute(
+            "create index if not exists idx_sessions_user on sessions(user_id, project_id, updated_at desc)"
+        )
 
     async def init(self) -> None:
         await anyio.to_thread.run_sync(self._init_sync)

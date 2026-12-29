@@ -33,8 +33,8 @@ sidecar 查找顺序：`MURRE_SIDECAR` → `backend/.venv/bin/murre-server` → 
 bash scripts/build_sidecar.sh   # 需先 pip install pyinstaller，输出 dist/murre-server
 ```
 
-## 现状（docs/36 v1.2）
+## 现状（docs/02_architecture v1.2）
 
-- **单工作区**：一次只挂一个 `<userData>/workspaces/<ws>/`；壳层仍注入 `MURRE_WORKSPACE`，但**后端当前不读**该变量（多工作区模型排 M2，docs/36 §5.2）。
+- **单工作区**：一次只挂一个 `<userData>/workspaces/<ws>/`；壳层仍注入 `MURRE_WORKSPACE`，但**后端当前不读**该变量（多工作区模型排 M2，docs/02_architecture §5.2）。
 - 本期验收按**进程级 sidecar** 走：`npm --prefix desktop test` + `python -m app.server --port 0` 探针；**不要求** Electron GUI 冒烟与 `electron-builder` 产物（M2）。
 

@@ -57,7 +57,7 @@ function stateText(state: McpState) {
   }
 }
 
-export default function McpPage() {
+export default function McpPage({ readOnly = false }: { readOnly?: boolean }) {
   const [items, setItems] = useState<McpServerItem[]>([]);
   const [piNote, setPiNote] = useState<string | null>(null);
   const [listErrors, setListErrors] = useState<unknown[]>([]);
@@ -200,26 +200,28 @@ export default function McpPage() {
   const connected = items.filter((i) => i.state === 'connected').length;
 
   return (
-    <div className="page">
-      <header className="page-head">
-        <div>
-          <h1>MCP 管理</h1>
-          <p className="muted">
-            列表与状态来自 <Code>pi mcp list --json</Code>；<Code>exposure=direct</Code> 才能被模型直接调用。
-          </p>
-        </div>
-        <div className="row gap">
-          <Badge tone="warn">平台级配置</Badge>
-          <Badge tone="ok">{connected} 在线</Badge>
-          <Badge tone="neutral">{items.length} 个</Badge>
-          <button type="button" className="btn btn-ghost" onClick={() => void load()} disabled={loading}>
-            <RefreshIcon /> 刷新
-          </button>
-          <button type="button" className="btn btn-primary" onClick={() => setModalOpen(true)}>
-            <PlusIcon /> 注册 Server
-          </button>
-        </div>
-      </header>
+    <div className="embed-page">
+      <div className="row gap embed-toolbar">
+        <Badge tone="warn">实例级配置</Badge>
+        <Badge tone="ok">{connected} 在线</Badge>
+        <Badge tone="neutral">{items.length} 个</Badge>
+        <span className="spacer" />
+        <button type="button" className="btn btn-ghost" onClick={() => void load()} disabled={loading}>
+          <RefreshIcon /> 刷新
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={readOnly}
+          title={readOnly ? '需要写权限' : undefined}
+          onClick={() => setModalOpen(true)}
+        >
+          <PlusIcon /> 注册 Server
+        </button>
+      </div>
+      <p className="muted small">
+        列表与状态来自 <Code>pi mcp list --json</Code>；<Code>exposure=direct</Code> 才能被模型直接调用。
+      </p>
 
       {error ? (
         <Notice tone="error" title={`操作失败 ${error.code}`} onClose={() => setError(null)}>
@@ -258,12 +260,14 @@ export default function McpPage() {
               <Badge tone={stateTone(item.state)}>{stateText(item.state)}</Badge>
               <Badge tone={item.exposure === 'direct' ? 'ok' : 'warn'}>{item.exposure ?? '—'}</Badge>
               <span className="spacer" />
-              <Toggle
-                checked={item.enabled}
-                disabled={busyName === item.name}
-                label={`切换 ${item.name} 启停`}
-                onChange={(next) => void toggle(item, next)}
-              />
+              <span title={readOnly ? '需要写权限' : undefined}>
+                <Toggle
+                  checked={item.enabled}
+                  disabled={readOnly || busyName === item.name}
+                  label={`切换 ${item.name} 启停`}
+                  onChange={(next) => void toggle(item, next)}
+                />
+              </span>
             </div>
 
             {item.description ? <p className="item-desc">{item.description}</p> : null}
@@ -303,7 +307,8 @@ export default function McpPage() {
               <button
                 type="button"
                 className="btn btn-link"
-                disabled={busyName === item.name}
+                disabled={readOnly || busyName === item.name}
+                title={readOnly ? '需要写权限' : undefined}
                 onClick={() => void reconnect(item)}
               >
                 <LinkIcon /> 重连
@@ -311,7 +316,8 @@ export default function McpPage() {
               <button
                 type="button"
                 className="btn btn-link danger"
-                disabled={busyName === item.name}
+                disabled={readOnly || busyName === item.name}
+                title={readOnly ? '需要写权限' : undefined}
                 onClick={() => void remove(item)}
               >
                 <TrashIcon /> 删除
@@ -504,7 +510,7 @@ export default function McpPage() {
           <input
             className="input"
             value={form.description}
-            placeholder="本地天气查询服务（Demo 用）"
+            placeholder="本地天气查询服务"
             onChange={(e) => setForm({ ...form, description: e.target.value })}
           />
         </Field>
