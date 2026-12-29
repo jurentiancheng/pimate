@@ -1,4 +1,4 @@
-"""开放 API /openapi/v1 测试（SQLite，docs/02_architecture §6 / §9-10）。
+"""开放 API /openapi/v1 测试（SQLite，docs/specs/02_architecture.md §6 / §9-10）。
 
 覆盖：gateway 无头 401、local 可达、建会话 201、SSE session_ready..done、同 requestId 409、
 DELETE 204、/skills 不暴露 404、413 / 429、审计 JSONL 带 requestId、apps/mcp-servers/probe。
@@ -125,7 +125,7 @@ def test_openapi_does_not_expose_skills(client: TestClient):
 
 
 def test_openapi_apps_gone_mcp_servers_instead(client: TestClient):
-    """docs/01_product_framework A7：`/openapi/v1/apps*` 404；改实例级 `/mcp-servers` + probe。"""
+    """docs/requirements/01_product_framework.md A7：`/openapi/v1/apps*` 404；改实例级 `/mcp-servers` + probe。"""
     assert client.get("/openapi/v1/apps").status_code == 404
     assert client.get("/openapi/v1/apps/demo").status_code == 404
     assert client.get("/openapi/v1/apps/demo/mcp-servers").status_code == 404
@@ -169,7 +169,7 @@ def test_openapi_rate_limited_429(client: TestClient):
 
 
 def test_cors_allows_desktop_bundle_origin(client: TestClient):
-    # desktop/main.js 用 app://bundle 托管前端（docs/02_architecture §3.3）
+    # desktop/main.js 用 app://bundle 托管前端（docs/specs/02_architecture.md §3.3）
     assert "app://bundle" in Settings().cors_origins
     assert "app://murre" in Settings().cors_origins
     resp = client.get("/api/health", headers={"Origin": "app://bundle"})

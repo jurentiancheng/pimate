@@ -1,9 +1,9 @@
 ---
 title: 产品框架：Murre 智能体工作台（个人智能体助理 / 智能体微服务）
-status: ✅ 基线 v1.1（Q1–Q5 已于 2026-12-29 按推荐确认；P0 已交付，见 archive/43_p0_impl_report.md）
+status: ✅ 基线 v1.1（Q1–Q5 已于 2026-12-29 按推荐确认；P0 已交付，见 docs/archive/43_p0_impl_report.md）
 date: 2026-12-29
 branch: liuxuan/dual-form（PR #5 已开，工作区干净）
-related: 02_architecture.md (v1.3，技术架构；即原 docs/36)、archive/37_desktop_history_storage_eval.md、archive/38_dual_form_s0s4_impl_review.md、archive/39_goal_delta_spec.md、archive/40_goal_delta_impl_report.md、archive/32_user-and-history_requirements.md、README.md
+related: docs/specs/02_architecture.md (v1.3，技术架构；即原 docs/36)、docs/archive/37_desktop_history_storage_eval.md、docs/archive/38_dual_form_s0s4_impl_review.md、docs/archive/39_goal_delta_spec.md、docs/archive/40_goal_delta_impl_report.md、docs/archive/32_user-and-history_requirements.md、README.md
 scope: 只出产品框架文档，不改代码 —— 走标准流程：需求整理 → 存量摸底 → 功能设计 → 规约交接
 ---
 
@@ -13,14 +13,14 @@ scope: 只出产品框架文档，不改代码 —— 走标准流程：需求�
 
 **Murre 是什么**：B/S 架构的个人智能体工作台，以「我的项目 → 项目会话 → 产出文档」为主线；同一套 core 支撑两种形态（个人智能体助理 = Electron 壳；智能体微服务 = 远程多用户服务）。
 
-本文是**产品基线**：写清两形态定义、本期范围与分期、功能框架（页面/路由/流程）、用户与记忆模型、与旧实现的差距。§0–§2 保留了 v1.0 立项时的「现状是能力演示控制台」对比，作为演进背景；**当前实现状态见 archive/43_p0_impl_report.md**。
+本文是**产品基线**：写清两形态定义、本期范围与分期、功能框架（页面/路由/流程）、用户与记忆模型、与旧实现的差距。§0–§2 保留了 v1.0 立项时的「现状是能力演示控制台」对比，作为演进背景；**当前实现状态见 docs/archive/43_p0_impl_report.md**。
 
 | 层 | 文档 | 说明 |
 |---|---|---|
-| 产品层（本文） | `01_product_framework.md` | 两形态定义、本期范围、IA/路由/流程、用户模型、差距、分期 |
-| 技术架构层 | `02_architecture.md`（v1.2） | 双形态同 core、`AUTH_MODE`、SQLite/PG、`/openapi/v1`、sidecar |
-| 存储选型 | `archive/37_desktop_history_storage_eval.md` | 会话历史走 SQLite/PG（不换 JSONL 事实源） |
-| 本周期实现 | `archive/39_goal_delta_spec.md` / `archive/40_goal_delta_impl_report.md` | 已落地：uid 入口、HMAC 范围、删除清盘、开放 API |
+| 产品层（本文） | `docs/requirements/01_product_framework.md` | 两形态定义、本期范围、IA/路由/流程、用户模型、差距、分期 |
+| 技术架构层 | `docs/specs/02_architecture.md`（v1.2） | 双形态同 core、`AUTH_MODE`、SQLite/PG、`/openapi/v1`、sidecar |
+| 存储选型 | `docs/archive/37_desktop_history_storage_eval.md` | 会话历史走 SQLite/PG（不换 JSONL 事实源） |
+| 本周期实现 | `docs/archive/39_goal_delta_spec.md` / `docs/archive/40_goal_delta_impl_report.md` | 已落地：uid 入口、HMAC 范围、删除清盘、开放 API |
 
 ---
 
@@ -107,7 +107,7 @@ Electron 打包与桌面安装包、gateway / SSO 接入、多副本、长期记
 | 本期 | 只做架构预留（不打包） | **本期交付 B/S 基本形态** |
 | 后期 | Electron 打包、项目模板 | gateway/SSO 接入、多副本、实例运维面板 |
 
-**同 core 边界**：代码一套（`backend/app` + `frontend/src`），差异只在「环境变量（AUTH_MODE / 存储）+ 壳」。技术侧见 02_architecture.md。
+**同 core 边界**：代码一套（`backend/app` + `frontend/src`），差异只在「环境变量（AUTH_MODE / 存储）+ 壳」。技术侧见 docs/specs/02_architecture.md。
 
 ### 3.2 术语与实体
 
@@ -138,7 +138,7 @@ Electron 打包与桌面安装包、gateway / SSO 接入、多副本、长期记
 |---|---|---|---|
 | 会话记忆（短期） | `messages` 表 + `pi-sessions/<sid>.jsonl` + 内存上下文 | user + project | ✅ 已有 |
 | 项目记忆（项目上下文） | 项目目录 + 项目说明（`AGENTS.md`，来自项目 description 生成，注入系统提示） | project | ✅ 新建（替换原 app 的 `AGENTS.md` 来源） |
-| 长期记忆（偏好/事实） | 预留 `users/<uid>/memory/`（M2） | user | ⚪ 本期不做（02_architecture.md 决策 6） |
+| 长期记忆（偏好/事实） | 预留 `users/<uid>/memory/`（M2） | user | ⚪ 本期不做（docs/specs/02_architecture.md 决策 6） |
 
 > 实例级共享（技能、MCP 配置、模型配置）是**运维配置不是记忆**，用户之间可见但只有 `WRITE_USER_IDS` 可改——这一点在界面上要说清楚（「实例设置」）。
 
@@ -148,13 +148,13 @@ Electron 打包与桌面安装包、gateway / SSO 接入、多副本、长期记
 |---|---|---|
 | 产品界面 | **删**：app 下拉框、`AppItem` 概念、「业务系统」一词 | owner：「服务内部不需要体现业务系统维度」；业务系统 = 部署单位 |
 | 接口 `/api/apps*` | **删**（`/api/apps`、`/api/apps/{id}`） | 唯一消费者是前端下拉框，无其他调用方 |
-| `apps/<id>/app.yaml`、app 级 skills/mcp/limits | **删**（`apps/` 两个目录下线） | 实例级只有一份技能 + 一份 MCP 配置，正是 02_architecture.md §6.2「平台侧文件唯一事实源」的形态 |
+| `apps/<id>/app.yaml`、app 级 skills/mcp/limits | **删**（`apps/` 两个目录下线） | 实例级只有一份技能 + 一份 MCP 配置，正是 docs/specs/02_architecture.md §6.2「平台侧文件唯一事实源」的形态 |
 | `sessions.app_id` / `tenant_id` 列 | 本期**不再读、不再写**（保留列兼容迁移），M2 再 drop | 一次迁移改列有风险；兼容保留 0 代码面 |
 | `/openapi/v1/apps*`、`/apps/{id}/mcp-servers`、probe | **改**：改为实例级 `/openapi/v1/mcp-servers`、`/mcp-servers/{name}/probe`（§5.4） | 「MCP 管理」仍要开放给业务系统，但对象从 app 变实例 |
 | 测试 / 脚本 | `accept demo|qingpu` → 单一实例参数化（`accept.sh` 默认实例）；app 相关断言删 | 移除必须打穿到验收，不然假绿 |
 | 保留 | app 的 `instructions`（AGENTS.md）语义 → 变成**项目说明**注入 | 不丢能力，换归属 |
 
-**影响面（必须显式）**：动了刚合入 PR #5 的 `/openapi/v1/apps*` 契约（02_architecture.md §6.1 端点表、`openapi_accept.py` O 系列断言、archive/39_goal_delta_spec.md/40 的引用）——需 owner 确认（Q3）。收益：产品界面干净、数据模型少两级维度、后续 SSO 接入直接按「实例 = 一个业务系统」对接。
+**影响面（必须显式）**：动了刚合入 PR #5 的 `/openapi/v1/apps*` 契约（docs/specs/02_architecture.md §6.1 端点表、`openapi_accept.py` O 系列断言、docs/archive/39_goal_delta_spec.md/40 的引用）——需 owner 确认（Q3）。收益：产品界面干净、数据模型少两级维度、后续 SSO 接入直接按「实例 = 一个业务系统」对接。
 
 ### 3.5 功能框架（模块 / 页面 / 路由）
 
@@ -227,7 +227,7 @@ Electron 打包与桌面安装包、gateway / SSO 接入、多副本、长期记
 | 品牌文案「Pi 智能体基座 / Demo 控制台」 | 🟡 改 | 产品名 Murre + 用户/项目语境 |
 | 项目 / 文档 / 文件浏览 | ❄ 新建 | 本期主体 |
 | 终端 / 编程执行 | ❄ 新建（P1） | 依赖执行面改造（§6） |
-| `desktop/` Electron 壳、sidecar | ✅ 保留在仓 | 形态 1 预留，本期不打包（02_architecture.md §3.3） |
+| `desktop/` Electron 壳、sidecar | ✅ 保留在仓 | 形态 1 预留，本期不打包（docs/specs/02_architecture.md §3.3） |
 
 ---
 
@@ -235,7 +235,7 @@ Electron 打包与桌面安装包、gateway / SSO 接入、多副本、长期记
 
 ### P0 —— 本期：B/S 基本产品形态（目标：owner 打开界面能看到「产品」）
 
-**状态**：✅ 已交付（2026-12-29，见 archive/43_p0_impl_report.md：A1–A7 通过；A8 中 e2e 26/27 因上游 KB 故障，非本仓；A9 人工步骤已迁入 `07_acceptance_and_testing.md`）。
+**状态**：✅ 已交付（2026-12-29，见 docs/archive/43_p0_impl_report.md：A1–A7 通过；A8 中 e2e 26/27 因上游 KB 故障，非本仓；A9 人工步骤已迁入 `docs/specs/07_acceptance_and_testing.md`）。
 
 范围：§3.5 里标 ✅ 与 🟡 的全部 + ❄ 新建的「项目 / 文档 / 文件（只读）」；**不含终端/编程执行**（假设 A1，见 Q1）；app 维度移除打通。
 
@@ -251,7 +251,7 @@ Electron 打包与桌面安装包、gateway / SSO 接入、多副本、长期记
 | A6 | 设置页技能/MCP 管理可用；非 `WRITE_USER_IDS` 写 → 403 |
 | A7 | 接口：`/api/apps*` 404；`/openapi/v1/apps*` 404，`/openapi/v1/mcp-servers` + probe 200；openapi 会话/问答带 `projectId` 正常 |
 | A8 | 回归全绿：`pytest`、`tsc+build`、`identity.test`、`desktop node --test`、`e2e`（local + gateway 各 27/27，改后断言）、`accept`（单实例 8/8）、`openapi_accept`、`gateway_accept` G1–G9、sidecar 探针 |
-| A9 | 人工 1 步：浏览器打开 `/?uid=alice`，按 §3.6 走通 A1–A5，截图存 `docs/e2e/`（不入库） |
+| A9 | 人工 1 步：浏览器打开 `/?uid=alice`，按 §3.6 走通 A1–A5，截图存 `docs/acceptance/e2e/`（不入库） |
 
 ### P1 —— 编程与终端模式（形态 1 的核心增值，B/S 也能用）
 
@@ -270,7 +270,7 @@ Electron 打包与桌面安装包、gateway / SSO 接入、多副本、长期记
 | 长期记忆 | `users/<uid>/memory/` + 检索注入；用户可见可清 |
 | Desktop 打包 | Electron 壳 + `electron-builder`（形态 1） |
 | gateway / SSO | 网关头/SSO 会话 → `X-User-Id` 重写；跨用户管理面（运维只读账号列表） |
-| 多副本 | 粘性路由 / 会话归属表（02_architecture.md M3） |
+| 多副本 | 粘性路由 / 会话归属表（docs/specs/02_architecture.md M3） |
 
 ---
 
@@ -281,7 +281,7 @@ Electron 打包与桌面安装包、gateway / SSO 接入、多副本、长期记
 | `/api/apps`、`/api/apps/{id}` | 删除 | `frontend/src/api.ts`、`App.tsx`、`types.ts`、`backend/app/api/apps.py`、`services/apps.py`、`tests/test_app_isolation.py` |
 | `/api/sessions` `appId` → `projectId` | 改 | `api/sessions.py`、`schemas.py`、`frontend/src/api.ts`、`ChatPage.tsx`、`e2e_chain.py`、`accept_chain.py` |
 | `sessions.app_id` / `tenant_id` 列 | 停写（保留） | `db.py` / `db_sqlite.py` 迁移、`test_store_contract.py` |
-| `/openapi/v1/apps*` → `/openapi/v1/mcp-servers*` | 改（对外！） | `api/openapi.py`、`openapi_accept.py`、02_architecture.md §6.1、archive/39_goal_delta_spec.md/40 引用、任何已对接方（当前无外部方） |
+| `/openapi/v1/apps*` → `/openapi/v1/mcp-servers*` | 改（对外！） | `api/openapi.py`、`openapi_accept.py`、docs/specs/02_architecture.md §6.1、docs/archive/39_goal_delta_spec.md/40 引用、任何已对接方（当前无外部方） |
 | `accept.sh demo|qingpu` | 改单实例 | `scripts/accept.sh`、`tools/accept_chain.py`、`apps/` 目录下线 |
 | 界面 IA | 重排 | `frontend/src/App.tsx`（侧栏）、新增 pages、`ChatPage.tsx` |
 
@@ -307,9 +307,9 @@ Electron 打包与桌面安装包、gateway / SSO 接入、多副本、长期记
 
 ## 八、交接（确认后出 delta spec 给 Forge）
 
-1. 原计划的单独 delta spec 已并入基线，不再另出：接口/数据 as-built 见 `03_data_and_api_contract.md`、UI 落点见 `04_ui_ux_design.md` §3、验收见 `07_acceptance_and_testing.md`。
+1. 原计划的单独 delta spec 已并入基线，不再另出：接口/数据 as-built 见 `docs/specs/03_data_and_api_contract.md`、UI 落点见 `docs/design/04_ui_ux_design.md` §3、验收见 `docs/specs/07_acceptance_and_testing.md`。
 2. Forge 按 spec 实施 P0（项目/文档/文件/去 apps/IA 重排/回归），不碰 §6 的 P1/P2。
-3. 交接禁止项：不在 P0 放开 pi 本地工具（`PI_TOOLS` 仍 `mcp__*`）；不改 `/api/chat` SSE 事件形状；不改身份与存储选型（archive/37_desktop_history_storage_eval.md）。
+3. 交接禁止项：不在 P0 放开 pi 本地工具（`PI_TOOLS` 仍 `mcp__*`）；不改 `/api/chat` SSE 事件形状；不改身份与存储选型（docs/archive/37_desktop_history_storage_eval.md）。
 
 ## 九、变更记录
 

@@ -165,7 +165,7 @@ def main() -> int:
 
         # ---------------------------------------------------------------- 1 建项目 + 建会话
         print("\n[2/6] 建项目 + 建会话")
-        # 会话必须归属项目（docs/01_product_framework §3.7）：优先复用已有项目，没有就建一个（结束删掉）
+        # 会话必须归属项目（docs/requirements/01_product_framework.md §3.7）：优先复用已有项目，没有就建一个（结束删掉）
         status, projects = json_of(base, "GET", "/api/projects")
         items = projects.get("items") or [] if status == 200 else []
         project_id = items[0]["id"] if items else None

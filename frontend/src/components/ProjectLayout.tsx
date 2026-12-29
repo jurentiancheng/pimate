@@ -11,7 +11,7 @@ export interface ProjectCtxValue {
   canRequest: boolean;
   sessions: SessionSummary[];
   reloadSessions: () => Promise<void>;
-  /** 页面注册「离开确认」；返回 false 表示用户取消（docs/04_ui_ux_design §2.3 未保存保护） */
+  /** 页面注册「离开确认」；返回 false 表示用户取消（docs/design/04_ui_ux_design.md §2.3 未保存保护） */
   setGuard: (fn: (() => boolean) | null) => void;
   confirmLeave: () => boolean;
 }

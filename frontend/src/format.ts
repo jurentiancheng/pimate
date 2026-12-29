@@ -16,7 +16,7 @@ export function relTime(iso?: string | null): string {
 
 export const DOC_NAME_ERROR = '文件名只能包含中文、字母、数字与 - _ .，最长 80 字';
 
-/** 文档名规则（docs/04_ui_ux_design §2.3）：trim 1–80，自动补 .md，拒绝 / \ .. 与以 . 开头；非法返回 null */
+/** 文档名规则（docs/design/04_ui_ux_design.md §2.3）：trim 1–80，自动补 .md，拒绝 / \ .. 与以 . 开头；非法返回 null */
 export function docFileName(raw: string): string | null {
   let name = raw.trim();
   if (!name) return null;

@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 class SessionCreateRequest(BaseModel):
     title: str | None = None
     clientId: str | None = None
-    # 不传 = 落当前用户默认项目「未归类」（docs/01_product_framework §3.8）；传了必须是自己的项目
+    # 不传 = 落当前用户默认项目「未归类」（docs/requirements/01_product_framework.md §3.8）；传了必须是自己的项目
     projectId: str | None = None
 
 

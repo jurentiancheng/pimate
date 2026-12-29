@@ -25,7 +25,7 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** 设置页（docs/04_ui_ux_design §2.5）：实例级技能 / MCP / 信息；写权限由 auth.canWrite 决定 */
+/** 设置页（docs/design/04_ui_ux_design.md §2.5）：实例级技能 / MCP / 信息；写权限由 auth.canWrite 决定 */
 export default function SettingsPage({ health, uid }: { health: Health | null; uid: string | null }) {
   const [tab, setTab] = useState<Tab>(() => {
     const saved = localStorage.getItem(TAB_KEY);

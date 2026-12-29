@@ -1,6 +1,6 @@
 """SQLite 存储：与 Database 同三方法（execute / fetchall / fetchone），方言翻译集中在这里。
 
-- stdlib sqlite3 + anyio.to_thread；单连接 + Lock + WAL（docs/02_architecture §5.1）。
+- stdlib sqlite3 + anyio.to_thread；单连接 + Lock + WAL（docs/specs/02_architecture.md §5.1）。
 - 方言：`%s` → `?`；注册返回 ISO 字符串的 now()；去 `::jsonb` cast；读回时时间列转 datetime、payload 转 dict
   （保证 services/history.py 的 `.isoformat()` 与 payload 透传不改）。
 - isolation_level=None（autocommit）：与 PG 侧 autocommit 语义一致，kill -9 后已提交数据仍在。
@@ -22,7 +22,7 @@ Fetch = Literal["all", "one", "none"]
 # integer primary key autoincrement / text ISO8601 / text
 _TS_DEFAULT = "default (strftime('%Y-%m-%dT%H:%M:%f','now') || '+00:00')"
 DDL = f"""
--- 项目（docs/01_product_framework §3.7）：应用层一等实体；会话必须挂项目
+-- 项目（docs/requirements/01_product_framework.md §3.7）：应用层一等实体；会话必须挂项目
 create table if not exists projects (
     id             text primary key,
     user_id        text not null,
@@ -39,7 +39,7 @@ create table if not exists sessions (
     user_id        text not null,
     title          text not null default '新会话',
     project_id     text not null references projects(id) on delete cascade,
-    -- app_id / tenant_id：业务系统维度已移除（docs/01_product_framework §3.4），列保留不写，M2 再 drop
+    -- app_id / tenant_id：业务系统维度已移除（docs/requirements/01_product_framework.md §3.4），列保留不写，M2 再 drop
     app_id         text not null default 'demo',
     tenant_id      text,
     created_at     text not null {_TS_DEFAULT},
@@ -138,7 +138,7 @@ class SqliteDatabase:
 
     @staticmethod
     def _migrate(conn: sqlite3.Connection) -> None:
-        """老库补 project_id 并回填默认项目（docs/01_product_framework §3.7）；SQLite 不支持给已有列加 NOT NULL，
+        """老库补 project_id 并回填默认项目（docs/requirements/01_product_framework.md §3.7）；SQLite 不支持给已有列加 NOT NULL，
         老库该列保持可空，写入侧一律给值（新库 DDL 是 NOT NULL）。"""
         import hashlib
 

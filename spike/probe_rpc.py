@@ -1,7 +1,7 @@
 """P0 探针：验证 pi RPC 模式的真实行为（不是按文档猜）。
 
 用法: python3 probe_rpc.py <repo_dir>
-结论会写入 docs/pi-integration-spec.md 的「实测证据」一节。
+结论会写入 docs/archive/pi-integration-spec.md 的「实测证据」一节。
 """
 import json
 import os

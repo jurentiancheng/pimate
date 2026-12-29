@@ -6,7 +6,7 @@ const TABS = [
   { key: 'files', label: '文件' },
 ] as const;
 
-/** 项目内三个页面的切换条（docs/04_ui_ux_design §1.4）：会话页带当前 sid，切走再切回不丢会话 */
+/** 项目内三个页面的切换条（docs/design/04_ui_ux_design.md §1.4）：会话页带当前 sid，切走再切回不丢会话 */
 export default function ProjectTabs({
   pid,
   active,

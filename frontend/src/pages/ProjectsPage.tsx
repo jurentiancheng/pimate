@@ -75,7 +75,7 @@ function ProjectFormModal({
   );
 }
 
-/** 项目列表（docs/04_ui_ux_design §2.1）：卡片网格 + 新建/重命名/删除 */
+/** 项目列表（docs/design/04_ui_ux_design.md §2.1）：卡片网格 + 新建/重命名/删除 */
 export default function ProjectsPage({
   projects,
   loading,

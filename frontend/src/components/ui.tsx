@@ -131,7 +131,7 @@ export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;
 }
 
-/** 骨架块（加载态；docs/04_ui_ux_design §3.2）：宽高直接用 CSS 值 */
+/** 骨架块（加载态；docs/design/04_ui_ux_design.md §3.2）：宽高直接用 CSS 值 */
 export function Skeleton({
   width = '100%',
   height = '14px',

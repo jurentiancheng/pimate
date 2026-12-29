@@ -1,5 +1,5 @@
 /**
- * B/S 身份入口（docs/02_architecture §4.6）：地址栏 `?uid=alice` → `sessionStorage['murre.uid']` → 每个请求带 `X-User-Id`。
+ * B/S 身份入口（docs/specs/02_architecture.md §4.6）：地址栏 `?uid=alice` → `sessionStorage['murre.uid']` → 每个请求带 `X-User-Id`。
  *
  * - 地址栏 uid 是**自报身份，不是凭证**：安全边界 = 谁能触达 `/api/*`（`PI_TRUSTED_NETS` + 部署网络）。
  * - 存 sessionStorage（按标签页），不落 localStorage：共享浏览器不残留别人的身份。

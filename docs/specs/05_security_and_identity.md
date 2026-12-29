@@ -2,7 +2,7 @@
 title: 安全与权限（身份、鉴权、隔离、红线）
 status: ✅ 基线 v1.0（2026-12-29，P0 实现一致）
 date: 2026-12-29
-related: 02_architecture.md（§4 设计理由）、03_data_and_api_contract.md（接口/错误码）、01_product_framework.md（§3.3 用户模型）
+related: docs/specs/02_architecture.md（§4 设计理由）、docs/specs/03_data_and_api_contract.md（接口/错误码）、docs/requirements/01_product_framework.md（§3.3 用户模型）
 ---
 
 # 安全与权限
@@ -43,7 +43,7 @@ related: 02_architecture.md（§4 设计理由）、03_data_and_api_contract.md�
 
 | 数据 | 谁可读 | 谁可写 |
 |---|---|---|
-| 项目 / 会话 / 消息 / 运行记录 / 文档 / 项目文件 | 仅归属 uid（所有查询带 `user_id`，越权与不存在同 404） | 归属 uid；`/settings` 之外的业务数据不做写白名单限制（`04_ui_ux_design.md` §8 H1） |
+| 项目 / 会话 / 消息 / 运行记录 / 文档 / 项目文件 | 仅归属 uid（所有查询带 `user_id`，越权与不存在同 404） | 归属 uid；`/settings` 之外的业务数据不做写白名单限制（`docs/design/04_ui_ux_design.md` §8 H1） |
 | 技能、MCP 配置、模型配置（实例级） | 所有已识别 uid | 仅 `WRITE_USER_IDS`（`local` 恒可写）；`/api/health` 返回 `auth.canWrite` 供界面直接禁用写按钮；写接口 403 `FORBIDDEN` |
 | 开放 API `/openapi/v1/*` | 会话/问答按 uid 隔离；`/mcp-servers` 读实例级清单（凭据 `env`/`headers` 永不回显） | **只读 + 探针**，不开放 MCP 写接口（Q11） |
 

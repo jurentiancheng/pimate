@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gateway 形态验收 G1–G9（docs/07_acceptance_and_testing.md §1）：自己拉起 AUTH_MODE=gateway + HMAC + SQLite 临时库的服务，
+# gateway 形态验收 G1–G9（docs/specs/07_acceptance_and_testing.md §1）：自己拉起 AUTH_MODE=gateway + HMAC + SQLite 临时库的服务，
 # 跑完即关。断言在 backend/tools/gateway_accept.py；产物写 .dev-logs/（不入库）。
 #
 # 用法：bash scripts/gateway_accept.sh [--keep]

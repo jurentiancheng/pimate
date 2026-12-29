@@ -62,7 +62,7 @@ function SwitchUserModal({ currentUid, onClose }: { currentUid: string | null; o
   );
 }
 
-/** Murre 工作台壳（docs/04_ui_ux_design §1）：侧栏 = 身份 + 项目 + 会话；主区 = 项目页 + 设置 + 横幅 */
+/** Murre 工作台壳（docs/design/04_ui_ux_design.md §1）：侧栏 = 身份 + 项目 + 会话；主区 = 项目页 + 设置 + 横幅 */
 export default function App() {
   const navigate = useNavigate();
   const pid = useMatch('/projects/:pid/*')?.params.pid ?? null;
@@ -115,7 +115,7 @@ export default function App() {
   );
 
   const authMode = health?.auth?.mode;
-  /** 无 uid / 非法 uid / 身份模式未知时不发带身份的业务请求（docs/04_ui_ux_design §5） */
+  /** 无 uid / 非法 uid / 身份模式未知时不发带身份的业务请求（docs/design/04_ui_ux_design.md §5） */
   const canRequest = !uidIssue && Boolean(authMode) && (authMode === 'local' || Boolean(uid));
 
   const loadProjects = useCallback(async () => {
@@ -198,7 +198,7 @@ export default function App() {
     }
   };
 
-  // 横幅只显示第一条（docs/04_ui_ux_design §1.3）
+  // 横幅只显示第一条（docs/design/04_ui_ux_design.md §1.3）
   const banner = uidIssue
     ? {
         tone: 'error' as const,

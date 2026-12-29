@@ -1,5 +1,5 @@
 /**
- * 文档名校验用例（docs/04_ui_ux_design §2.3）：`node --experimental-strip-types --test src/format.test.ts`。
+ * 文档名校验用例（docs/design/04_ui_ux_design.md §2.3）：`node --experimental-strip-types --test src/format.test.ts`。
  * 这条规则同时守着「存为文档」与「新建文档」两个入口，写错就是路径穿越。
  */
 import test from 'node:test';

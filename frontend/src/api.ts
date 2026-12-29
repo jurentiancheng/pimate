@@ -1,4 +1,4 @@
-/** 后端 REST + SSE 客户端。契约见 docs/03_data_and_api_contract.md §4 / §5。 */
+/** 后端 REST + SSE 客户端。契约见 docs/specs/03_data_and_api_contract.md §4 / §5。 */
 import { uidHeaders } from './identity';
 import type {
   ApiErrorBody,
@@ -71,7 +71,7 @@ function toApiError(res: Response, text: string): ApiError {
 }
 
 /**
- * 全局响应钩子：401/403 要在顶部横幅提示（docs/04_ui_ux_design §1.3-4/5），
+ * 全局响应钩子：401/403 要在顶部横幅提示（docs/design/04_ui_ux_design.md §1.3-4/5），
  * 由 app 层订阅，避免每个页面各写一遍。
  */
 type StatusListener = (status: number) => void;
@@ -89,7 +89,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     res = await fetch(`${API_PREFIX}${path}`, {
       ...init,
-      // 每次现读 sessionStorage（docs/02_architecture §4.6）：uid 为空不加头，local 形态也照发（后端忽略）
+      // 每次现读 sessionStorage（docs/specs/02_architecture.md §4.6）：uid 为空不加头，local 形态也照发（后端忽略）
       headers: { 'Content-Type': 'application/json', ...uidHeaders(), ...(init?.headers ?? {}) },
     });
   } catch (e) {

@@ -137,7 +137,7 @@ def _resolve_pi_bin(configured: str) -> str | None:
 
 @dataclass(frozen=True)
 class UserRuntime:
-    """用户级磁盘目录（docs/02_architecture §4.4 + docs/01_product_framework §3.7）：agents/<sid>、projects/<pid>、pi-sessions、logs。"""
+    """用户级磁盘目录（docs/specs/02_architecture.md §4.4 + docs/requirements/01_product_framework.md §3.7）：agents/<sid>、projects/<pid>、pi-sessions、logs。"""
 
     root: Path
     agents_dir: Path
@@ -220,7 +220,7 @@ class Settings:
         return bool(user_id) and user_id in self.write_user_ids
 
     def user_runtime(self, user_id: str | None) -> UserRuntime:
-        """用户级磁盘路径的唯一生成点（docs/02_architecture §4.4）。
+        """用户级磁盘路径的唯一生成点（docs/specs/02_architecture.md §4.4）。
 
         空 uid 回落 "local"：直接构造 AgentSession 不传 user_id 的调用方（单测）与 local 形态同路。
         """
@@ -233,7 +233,7 @@ class Settings:
             pi_sessions_dir=root / "pi-sessions",
             logs_dir=root / "logs",
         )
-        # 用户级目录 0700（docs/02_architecture §4.4 / §9-9）：含用户原文，跨用户不可读
+        # 用户级目录 0700（docs/specs/02_architecture.md §4.4 / §9-9）：含用户原文，跨用户不可读
         for d in (rt.root, rt.agents_dir, rt.projects_dir, rt.pi_sessions_dir, rt.logs_dir):
             d.mkdir(parents=True, exist_ok=True)
             try:

@@ -1,10 +1,10 @@
-"""开放 API /openapi/v1（docs/02_architecture §6）：薄路由，复用 service；鉴权 + 限流 + 体积 + 幂等 + 审计。
+"""开放 API /openapi/v1（docs/specs/02_architecture.md §6）：薄路由，复用 service；鉴权 + 限流 + 体积 + 幂等 + 审计。
 
 - 身份先走 current_user（gateway 要 X-User-Id），再按需验 gateway 签名：配了 GATEWAY_HMAC_SECRET
-  才验，且**只在这里验**（/api/* 控制台免签，docs/02_architecture v1.2 §4.3）。
+  才验，且**只在这里验**（/api/* 控制台免签，docs/specs/02_architecture.md v1.2 §4.3）。
 - 业务逻辑不重复实现：会话/应用端点直接调 /api 同名处理函数（同一套 registry/history/apps 语义）。
-- 只读 + 探针：不开放技能/MCP 写接口（docs/02_architecture §6.2）。
-- v2（docs/01_product_framework §3.4）：业务系统维度移除，`/apps*` 改实例级 `/mcp-servers`；会话收 `projectId`。
+- 只读 + 探针：不开放技能/MCP 写接口（docs/specs/02_architecture.md §6.2）。
+- v2（docs/requirements/01_product_framework.md §3.4）：业务系统维度移除，`/apps*` 改实例级 `/mcp-servers`；会话收 `projectId`。
 """
 from __future__ import annotations
 
@@ -34,9 +34,9 @@ MAX_MESSAGE_BYTES = 16 * 1024
 
 
 class OpenApiLimiter:
-    """进程内滑窗限流（docs/02_architecture §6.3）：每 uid 60 req/min + 并发 SSE ≤4；依赖单副本。
+    """进程内滑窗限流（docs/specs/02_architecture.md §6.3）：每 uid 60 req/min + 并发 SSE ≤4；依赖单副本。
 
-    业务系统维度已移除（docs/01_product_framework §3.4）：不再有 app 级 limits，只剩实例级阈值。
+    业务系统维度已移除（docs/requirements/01_product_framework.md §3.4）：不再有 app 级 limits，只剩实例级阈值。
     """
 
     def __init__(self) -> None:
@@ -65,7 +65,7 @@ class OpenApiLimiter:
 
 
 def record_audit(request: Request, *, status: int, latency_ms: int, run_id: str | None = None) -> None:
-    """审计 JSONL：<runtime>/logs/openapi-audit-YYYYMMDD.jsonl（docs/02_architecture §6.3）。
+    """审计 JSONL：<runtime>/logs/openapi-audit-YYYYMMDD.jsonl（docs/specs/02_architecture.md §6.3）。
 
     放 runtime 顶层 logs 而不是 users/<uid>/logs：审计是跨用户的运营账本（按 userId 对账），
     与用户级会话日志（含用户原文）分开存放；不建表，问答明细用 runs.request_id join sessions.project_id。
@@ -85,7 +85,7 @@ def _write_audit(request: Request, *, status: int, latency_ms: int, run_id: str 
         "ts": now_iso(),
         "requestId": getattr(state, "audit_request_id", None),
         "userId": getattr(state, "uid", None),
-        # 键名沿用 appId（对外审计契约不变），值现在是 projectId（docs/01_product_framework §3.4）
+        # 键名沿用 appId（对外审计契约不变），值现在是 projectId（docs/requirements/01_product_framework.md §3.4）
         "appId": getattr(state, "audit_project_id", None),
         "method": request.method,
         "path": request.url.path,
@@ -156,7 +156,7 @@ async def chat(payload: ChatRequest, request: Request, uid: Uid) -> Any:
         raise ApiError("PAYLOAD_TOO_LARGE", f"message 超过 {MAX_MESSAGE_BYTES // 1024}KB")
     request.state.audit_request_id = payload.requestId
 
-    # 幂等：同 (sessionId, requestId) 已落 runs → 409（SSE 不可重放，docs/02_architecture §6.3）
+    # 幂等：同 (sessionId, requestId) 已落 runs → 409（SSE 不可重放，docs/specs/02_architecture.md §6.3）
     # 查重必须带归属：否则 bob 拿 alice 的 sessionId+requestId 能探到「已存在」（P2-1）。
     # 别人的会话查不到 → 落到 start_chat_stream 的 404 SESSION_NOT_FOUND。
     if payload.requestId:
@@ -188,7 +188,7 @@ async def chat(payload: ChatRequest, request: Request, uid: Uid) -> Any:
 
 # -------------------------------------------------------------------- MCP（实例级）
 def _public_server(item: dict[str, Any]) -> dict[str, Any]:
-    """docs/02_architecture §6.1 字段集；env/headers 是凭据，不对外回显。"""
+    """docs/specs/02_architecture.md §6.1 字段集；env/headers 是凭据，不对外回显。"""
     return {
         "name": item["name"],
         "transport": item.get("transport"),

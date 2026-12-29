@@ -8,7 +8,7 @@
 | 前端 | React 18 + Vite 5 + TypeScript（零 UI 库，手写 CSS） | [`frontend/README.md`](frontend/README.md) |
 | 后端 | FastAPI + `pi --mode rpc` 子进程（JSONL），SQLite / PostgreSQL 双存储 | [`backend/README.md`](backend/README.md) |
 | 桌面壳 | Electron + sidecar（形态 1 预留，本期不构建产物） | [`desktop/README.md`](desktop/README.md) |
-| **文档基线** | 产品 / 架构 / 契约 / UI / 安全 / 运维 / 验收 / 流程 | **[`docs/README.md`](docs/README.md)** |
+| **文档基线** | 规约 `docs/conventions.md`；产品 / 架构 / 契约 / UI / 安全 / 运维 / 验收 / 流程 | **[`docs/README.md`](docs/README.md)** |
 
 ## 快速开始
 
@@ -17,7 +17,7 @@
 npm install                                  # 装 Pi 运行时（@earendil-works/pi-coding-agent）
 python3 -m pip install -r backend/requirements.txt
 npm --prefix frontend install
-cp backend/.env.example backend/.env         # 模型 / 存储 / 身份，逐项见 docs/06_deploy_and_ops.md
+cp backend/.env.example backend/.env         # 模型 / 存储 / 身份，逐项见 docs/specs/06_deploy_and_ops.md
 
 # local（单机，uid 恒 local）
 bash scripts/dev.sh
@@ -37,7 +37,7 @@ AUTH_MODE=gateway WRITE_USER_IDS=alice,bob PI_TRUSTED_NETS=127.0.0.1/32 bash scr
 ├── frontend/           React：/projects · /projects/:pid/{chat,docs,files} · /settings
 ├── desktop/            Electron 壳 + sidecar（形态 1 预留，不打包）
 ├── scripts/            dev.sh · e2e.sh · accept.sh · openapi_accept.sh · gateway_accept.sh · verify_real_llm.py
-├── docs/               ★ 基线文档（docs/README.md 索引）+ archive/（归档）+ e2e/（验收产物）
+├── docs/               ★ conventions.md 规约 + README.md 索引 + requirements/ specs/ design/ acceptance/ _inbox/ archive/
 └── runtime/            运行时：skills / mcp.json / logs / users/<uid>/{projects,agents,pi-sessions,logs}
 ```
 
@@ -54,4 +54,4 @@ bash scripts/gateway_accept.sh             # 网关形态 G1–G9（HMAC / 隔�
 python3 scripts/verify_real_llm.py         # 真模型 22 项（会真实调用一次模型）
 ```
 
-逐条判据、人工步骤与最近实测数字见 [`docs/07_acceptance_and_testing.md`](docs/07_acceptance_and_testing.md)。
+逐条判据、人工步骤与最近实测数字见 [`docs/specs/07_acceptance_and_testing.md`](docs/specs/07_acceptance_and_testing.md)。

@@ -2,7 +2,7 @@
 title: 数据模型与接口契约（as-built 基线）
 status: ✅ 基线 v1.0（2026-12-29，与代码一致；P0 已交付）
 date: 2026-12-29
-scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘布局。设计理由见 02_architecture.md；产品口径见 01_product_framework.md
+scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘布局。设计理由见 docs/specs/02_architecture.md；产品口径见 docs/requirements/01_product_framework.md
 ---
 
 # 数据模型与接口契约

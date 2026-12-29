@@ -1,4 +1,4 @@
-"""项目（Project）：用户的一等实体，挂会话 / 文档 / 文件（docs/01_product_framework §3.2、§3.7）。
+"""项目（Project）：用户的一等实体，挂会话 / 文档 / 文件（docs/requirements/01_product_framework.md §3.2、§3.7）。
 
 - 事实源：`projects` 表（id/user_id/name/description/时间）；磁盘 `users/<uid>/projects/<pid>/`。
 - 文档不建表：`docs/*.md` 即文档；项目说明写入 `AGENTS.md`（由 name/description 生成，改说明即重写）。
@@ -24,7 +24,7 @@ NAME_MAX = 60
 DESCRIPTION_MAX = 500
 DOC_NAME_MAX = 80
 DOC_SUFFIX = ".md"
-# 文件名：中文/字母/数字/-_.，不能以 . 开头（docs/04_ui_ux_design §2.3）
+# 文件名：中文/字母/数字/-_.，不能以 . 开头（docs/design/04_ui_ux_design.md §2.3）
 DOC_NAME_RE = re.compile(r"^[^.][^/\\\x00-\x1f]{0,79}$")
 
 
@@ -171,7 +171,7 @@ class ProjectService:
         shutil.rmtree(project.root, ignore_errors=True)
 
     async def ensure_default(self, user_id: str) -> Project:
-        """没有指定项目时的兜底「未归类」（docs/01_product_framework §3.8）：id 由 uid 派生，重复调用不会重复建。"""
+        """没有指定项目时的兜底「未归类」（docs/requirements/01_product_framework.md §3.8）：id 由 uid 派生，重复调用不会重复建。"""
         pid = default_project_id(user_id)
         row = await self.db.fetchone(
             "select id, user_id, name, description, created_at, updated_at from projects where id = %s",
@@ -216,7 +216,7 @@ class ProjectService:
 
     # ---------------------------------------------------------------- 路径校验
     def resolve(self, project: Project, rel: str) -> Path:
-        """项目内相对路径 → 绝对路径；穿越一律拒绝（docs/01_product_framework A5）。
+        """项目内相对路径 → 绝对路径；穿越一律拒绝（docs/requirements/01_product_framework.md A5）。
 
         `..` / 绝对路径 / 盘符 → 400 `PATH_INVALID`；解析后落在项目外（如符号链接）→ 403 `PATH_FORBIDDEN`。
         """
@@ -235,7 +235,7 @@ class ProjectService:
 
     # ---------------------------------------------------------------- 文件 / 文档
     def tree(self, project: Project) -> list[dict[str, Any]]:
-        """文件树（docs/04_ui_ux_design §2.4）：跳过 `.` 开头条目；目录在前、各自按名字排序。"""
+        """文件树（docs/design/04_ui_ux_design.md §2.4）：跳过 `.` 开头条目；目录在前、各自按名字排序。"""
         self._ensure_dirs(project)
 
         def walk(directory: Path) -> list[dict[str, Any]]:
@@ -270,7 +270,7 @@ class ProjectService:
             "isText": False,
             "content": None,
         }
-        # 512KB 以上不预览（docs/04_ui_ux_design §2.4）；二进制靠 UTF-8 解码失败判断，不猜扩展名
+        # 512KB 以上不预览（docs/design/04_ui_ux_design.md §2.4）；二进制靠 UTF-8 解码失败判断，不猜扩展名
         if size <= 512 * 1024:
             try:
                 payload["content"] = path.read_text(encoding="utf-8")
@@ -332,7 +332,7 @@ class ProjectService:
         path.unlink()
 
     def write_project_file(self, project: Project, rel: str, content: str) -> dict[str, Any]:
-        """PUT 文件：P0 只允许写 `.md`（docs/01_product_framework A5 / docs/04_ui_ux_design H1）。"""
+        """PUT 文件：P0 只允许写 `.md`（docs/requirements/01_product_framework.md A5 / docs/design/04_ui_ux_design.md H1）。"""
         path = self.resolve(project, rel)
         if path.suffix.lower() != DOC_SUFFIX:
             raise ApiError("FILE_NOT_WRITABLE", "P0 只允许写 .md 文件；代码文件编辑在 P1 开放")

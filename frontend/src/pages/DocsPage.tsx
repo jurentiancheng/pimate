@@ -8,12 +8,12 @@ import { DOC_NAME_ERROR, docFileName } from '../format';
 import { useProject } from '../components/ProjectLayout';
 import { useMediaQuery } from '../useMediaQuery';
 
-/** 文档页（docs/04_ui_ux_design §2.3）：左列表 + 右编辑器（Markdown 原文编辑 / 预览互斥） */
+/** 文档页（docs/design/04_ui_ux_design.md §2.3）：左列表 + 右编辑器（Markdown 原文编辑 / 预览互斥） */
 export default function DocsPage() {
   const { pid = '', did } = useParams();
   const navigate = useNavigate();
   const { confirmLeave, setGuard } = useProject();
-  // 窄屏把文档列表收成顶部 <select>（docs/04_ui_ux_design §4.2）；宽屏不渲染，保证页面只有一个 select（§7 V1）
+  // 窄屏把文档列表收成顶部 <select>（docs/design/04_ui_ux_design.md §4.2）；宽屏不渲染，保证页面只有一个 select（§7 V1）
   const narrow = useMediaQuery('(max-width: 767px)');
 
   const [items, setItems] = useState<string[]>([]);

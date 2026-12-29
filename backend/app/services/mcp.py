@@ -187,7 +187,7 @@ class McpService:
     def sync_to(self, agent_dir: Path) -> None:
         """把全局 mcp.json 复制进会话 agent-dir（用户级作用域，绕开 project trust）。
 
-        业务系统维度已移除（docs/01_product_framework §3.4）：实例级只有一份 MCP 配置，不再有 app 覆盖。
+        业务系统维度已移除（docs/requirements/01_product_framework.md §3.4）：实例级只有一份 MCP 配置，不再有 app 覆盖。
         """
         agent_dir.mkdir(parents=True, exist_ok=True)
         dest = agent_dir / "mcp.json"

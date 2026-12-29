@@ -1,9 +1,9 @@
 ---
 title: P0 UI/UE 设计：B/S 基本产品形态（项目 → 会话 → 文档 / 文件）
-status: ✅ 基线 v1.0（已按本文实施；落点表与走查读数见 04 §7 与 archive/43_p0_impl_report.md）
+status: ✅ 基线 v1.0（已按本文实施；落点表与走查读数见 `docs/archive/43_p0_impl_report.md`）
 date: 2026-12-29
 branch: liuxuan/dual-form（PR #5 已合并到工作区 HEAD ed89a7e）
-inputs: 01_product_framework.md（§3.3–§3.8、§4 P0 A1–A9）、frontend/src（React 18 + Vite + react-router-dom v6，零 UI 库）、archive/35_m1_manual_verify.md
+inputs: `docs/requirements/01_product_framework.md`（§3.3–§3.8、§4 P0 A1–A9）、`docs/specs/03_data_and_api_contract.md`、frontend/src（React 18 + Vite + react-router-dom v6，零 UI 库）、`docs/archive/35_m1_manual_verify.md`
 owner 决定: Q1–Q5 全按 Atlas 推荐（终端/编程不进 P0；uid 维持；移除 apps；文档=项目内 md；代码文件只读、文档可编辑）
 ---
 
@@ -42,12 +42,12 @@ owner 决定: Q1–Q5 全按 Atlas 推荐（终端/编程不进 P0；uid 维持�
 └───────────────┴────────────────────────────────────────────────────────┘
 ```
 
-### 1.1 设计裁决（对 01_product_framework.md §3.5 的细化，**以此文为准**）
+### 1.1 设计裁决（对 docs/requirements/01_product_framework.md §3.5 的细化，**以此文为准**）
 
 | # | 裁决 | 理由 |
 |---|---|---|
-| D-1 | **会话列表只放在侧栏**；聊天页不再渲染 `sessions-panel`（现有 `ChatPage.tsx:500` 的 `.sessions-panel` 删除） | 01_product_framework.md §3.5 侧栏与聊天页都写了「左侧会话列表」，出现两份。侧栏是全局唯一入口，聊天页省一栏，宽屏给消息 + 轨迹 |
-| D-2 | **文件入口放项目头 tabs，不放侧栏底部**。侧栏底部只有 `项目`、`设置` | 01_product_framework.md §3.5 底部是「项目 · 文档 · 设置」，但文件页没入口。文件/文档都是项目内页，收进 ProjectTabs 更一致 |
+| D-1 | **会话列表只放在侧栏**；聊天页不再渲染 `sessions-panel`（现有 `ChatPage.tsx:500` 的 `.sessions-panel` 删除） | docs/requirements/01_product_framework.md §3.5 侧栏与聊天页都写了「左侧会话列表」，出现两份。侧栏是全局唯一入口，聊天页省一栏，宽屏给消息 + 轨迹 |
+| D-2 | **文件入口放项目头 tabs，不放侧栏底部**。侧栏底部只有 `项目`、`设置` | docs/requirements/01_product_framework.md §3.5 底部是「项目 · 文档 · 设置」，但文件页没入口。文件/文档都是项目内页，收进 ProjectTabs 更一致 |
 | D-3 | **`/projects/:pid/terminal` 本期不注册路由**（不显示灰按钮、不留占位页） | 点不动/空壳按钮是负体验；访问该路径落 404 页（带「返回项目」） |
 | D-4 | **没有全局 Toast 体系**。「存为文档」「已保存」用**就地状态**（按钮文字 / 行内徽标）表达 | 少一套组件与 z-index 冲突；保存成功本身就是原地可见结果 |
 | D-5 | **加载态用骨架/行内 `Spinner`，禁用全屏遮罩 Spin** | SOUL 验收否决项；页面骨架让「哪块在加载」可读 |
@@ -122,7 +122,7 @@ page-head：h1「项目」/ 副标题「每个项目有独立的会话、文档�
 
 **项目卡片**（`.project-card`，整卡可点 → `/projects/:pid/chat`）
 
-| 元素 | 数据来源（01_product_framework.md §3.7） | 约束 |
+| 元素 | 数据来源（docs/requirements/01_product_framework.md §3.7） | 约束 |
 |---|---|---|
 | 名称 | `project.name` | 16px / 600，1 行 ellipsis |
 | 说明 | `project.description` | 13px `--muted`，2 行 line-clamp；空则显示 `未填写说明`（斜体 muted） |
@@ -292,7 +292,7 @@ tab 内容：
 | 文件 | 动作 | 内容 |
 |---|---|---|
 | `frontend/src/types.ts` | 改 | 删 `AppItem`；`SessionInfo.appId` → `projectId: string`；加 `ProjectItem { id: string; name: string; description?: string; createdAt?: string; updatedAt?: string }`、`ProjectFileNode`（`path`、`name`、`kind: 'dir' \| 'file'`、`size?: number`、`children?: ProjectFileNode[]`）、`DocItem { name: string }`；`Health.auth` 加可选 `canWrite?: boolean` |
-| `frontend/src/api.ts` | 改 | 删 `listApps`；`listSessions(projectId?)` → `GET /sessions?projectId=`；`createSession({projectId, title?, clientId?})`；加 `listProjects/createProject/getProject/patchProject/deleteProject/listProjectFiles/readProjectFile/listDocs/readDoc/createDoc/putDoc/deleteDoc`（路径严格按 01_product_framework.md §3.7） |
+| `frontend/src/api.ts` | 改 | 删 `listApps`；`listSessions(projectId?)` → `GET /sessions?projectId=`；`createSession({projectId, title?, clientId?})`；加 `listProjects/createProject/getProject/patchProject/deleteProject/listProjectFiles/readProjectFile/listDocs/readDoc/createDoc/putDoc/deleteDoc`（路径严格按 docs/requirements/01_product_framework.md §3.7） |
 | `frontend/src/App.tsx` | 改 | 新 shell：品牌、身份块、项目选择器、会话列表、底部导航、横幅（§1.3）、新路由表（§1.4）；删除 apps 相关全部状态与 `listApps` effect。可拆出 `components/Sidebar.tsx`（>150 行时拆） |
 | `frontend/src/components/ProjectLayout.tsx` | 新 | 读 `:pid`，拉 project + sessions，提供 Context（`{project, sessions, reloadSessions, reloadProject}`），渲染项目头 + `ProjectTabs` + `<Outlet/>` |
 | `frontend/src/components/ProjectTabs.tsx` | 新 | `Tabs { pid: string; active: 'chat' \| 'docs' \| 'files' }` |
@@ -452,7 +452,7 @@ tab 内容：
 
 ---
 
-## 6. 关键交互流程（对齐 01_product_framework.md §3.6）
+## 6. 关键交互流程（对齐 docs/requirements/01_product_framework.md §3.6）
 
 | # | 流程 | 界面表现（逐步） |
 |---|---|---|
@@ -492,9 +492,9 @@ tab 内容：
 
 | # | 注意点 | 说明 |
 |---|---|---|
-| H1 | 文档/项目/会话写权限口径 | 依据 01_product_framework.md §3.6-6 与 owner Q2–Q3：**实例设置（技能/MCP）写操作限 `WRITE_USER_IDS`；项目/会话/文档/文件属于用户自己的数据，对所有已识别 uid 开放**。若后端实现与这句不一致，以本文为准改后端，不改界面。403 只在 `/settings` 出现 |
+| H1 | 文档/项目/会话写权限口径 | 依据 docs/requirements/01_product_framework.md §3.6-6 与 owner Q2–Q3：**实例设置（技能/MCP）写操作限 `WRITE_USER_IDS`；项目/会话/文档/文件属于用户自己的数据，对所有已识别 uid 开放**。若后端实现与这句不一致，以本文为准改后端，不改界面。403 只在 `/settings` 出现 |
 | H2 | 建议 `/api/health` 增 `auth.canWrite`（布尔） | 只读身份靠它禁用写按钮（§2.5）；不返回该字段时界面退化为「点击后 403」，不算缺陷，但请在 health 里加 |
-| H3 | 会话列表数据源 | 侧栏与聊天页共用 `GET /api/sessions?projectId=`（01_product_framework.md §3.7）；项目切换/新建/删除会话后要重拉（`ProjectLayout` 提供 `reloadSessions`） |
+| H3 | 会话列表数据源 | 侧栏与聊天页共用 `GET /api/sessions?projectId=`（docs/requirements/01_product_framework.md §3.7）；项目切换/新建/删除会话后要重拉（`ProjectLayout` 提供 `reloadSessions`） |
 | H4 | 文件树隐藏 `.` 开头条目 | 在前端过滤；接口原样返回即可。别把 `.git` 之类吐到树里 |
 | H5 | 文档名的 `did` 是 URL 段 | 用 `encodeURIComponent`；后端要能解中文文件名（A4 验收要求落盘 `docs/*.md`） |
 | H6 | 品牌与文案清理 | `frontend/index.html` `<title>`、`package.json` description、`App.tsx:107-108`、`styles.css:1` 注释、README 界面段——全部改成 Murre / 智能体工作台 |
@@ -509,3 +509,12 @@ tab 内容：
 - 现有 `@media (max-width: 1280px)` 与 `(max-width: 1080px)` 里对 `.sessions-panel`、`.app-picker` 的规则在会话列表移入侧栏后可能失效或不适用，需清理，否则 1199 断点的读数会被老规则抢先命中。
 - `ProjectLayout` 的 404 空态与全局横幅叠加时，横幅仍可能显示（如 401）——按 §1.3 优先顺序只显示第一条即可。
 - P1 的终端入口本期不渲染；若 owner 介意「看不到路线图」，等 P1 spec 再加，不在 P0 放灰按钮。
+
+---
+
+## 10. 变更记录
+
+| 日期 | 版本 | 变更 |
+|---|---|---|
+| 2026-12-29 | v1.0 | 首版（原 docs/42，随 docs 基线重整迁入 `docs/design/04_ui_ux_design.md`）：IA/9 路由、5 页面布局与组件属性表、三态矩阵、断点 1199/767、走查判据 V1–V10、Forge 落点表、交接注意点 H1–H8 |
+| 2026-12-29 | v1.0.1 | 按 `docs/conventions.md` 对齐：frontmatter 引用改仓库根相对路径；补变更记录节 |

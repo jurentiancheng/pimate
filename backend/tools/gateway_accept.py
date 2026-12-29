@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""gateway 形态验收 G1–G9（docs/07_acceptance_and_testing.md §1）：真实 HTTP，自起 sidecar 进程（stdlib，无新依赖）。
+"""gateway 形态验收 G1–G9（docs/specs/07_acceptance_and_testing.md §1）：真实 HTTP，自起 sidecar 进程（stdlib，无新依赖）。
 
 环境：AUTH_MODE=gateway + GATEWAY_HMAC_SECRET + WRITE_USER_IDS=e2e + PI_TRUSTED_NETS=127.0.0.1/32
       + SQLite 临时库 + PI_DRIVER=mock；端口随机（`python -m app.server --port 0` 的 MURRE_READY）。
