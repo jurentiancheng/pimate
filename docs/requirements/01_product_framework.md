@@ -1,6 +1,7 @@
 ---
 title: 产品框架：Murre 智能体工作台（个人智能体助理 / 智能体微服务）
-status: ✅ 基线 v1.1（Q1–Q5 已于 2026-12-29 按推荐确认；P0 已交付，见 docs/archive/43_p0_impl_report.md）
+status: ✅ 基线 v1.2（2026-12-29 增补 §3.9 形态界面差异与 I1–I10；Q1–Q5 已按推荐确认；P0 已交付，见 docs/archive/43_p0_impl_report.md）
+version: v1.2
 date: 2026-12-29
 branch: liuxuan/dual-form（PR #5 已开，工作区干净）
 related: docs/specs/02_architecture.md (v1.3，技术架构；即原 docs/36)、docs/archive/37_desktop_history_storage_eval.md、docs/archive/38_dual_form_s0s4_impl_review.md、docs/archive/39_goal_delta_spec.md、docs/archive/40_goal_delta_impl_report.md、docs/archive/32_user-and-history_requirements.md、README.md
@@ -158,21 +159,31 @@ Electron 打包与桌面安装包、gateway / SSO 接入、多副本、长期记
 
 ### 3.5 功能框架（模块 / 页面 / 路由）
 
-```
-侧栏（全局）
-├─ 当前用户：alice  [切换用户]          ← 身份（§3.3）
-├─ 项目选择器（替代原 app 下拉）         ← 最近项目 + 「全部项目」
-├─ 当前项目的会话列表（新建 / 打开 / 删除）
-└─ 底部：项目 · 文档 · 设置（实例）
+> **2026-12-29「界面布局与交互调整」已改本节侧栏与路由**；形态差异矩阵见 §3.9（`local`=形态 1，`gateway`=B/S）。
 
-路由
-/                         → 重定向 /projects
-/projects                 项目列表（卡片：名称、说明、最近会话、更新时间）＋新建项目
-/projects/:pid/chat/:sid? 聊天会话模式（左侧会话列表、中间消息、右侧调用轨迹折叠）
-/projects/:pid/docs/:did? 文档（Markdown 列表 + 编辑器/预览）
-/projects/:pid/files      项目文件（只读树 + 预览；P1 编辑）
-/projects/:pid/terminal   终端（P1；本期入口隐藏/占位）
-/settings                 实例设置（模型、技能、MCP —— 原 SkillsPage/McpPage 收进来）
+```
+侧栏（两形态共用骨架；差异见 §3.9）
+├─ 品牌 + 折叠按钮（折叠态 = 56px 图标轨，localStorage 记忆）
+├─ 身份：头像 + 当前用户 / 本地模式 [切换用户]（gateway）
+├─ 会话面板（合并「当前项目」与「会话」为一个视图；默认显示会话历史）
+│   ├─ 头行：形态 1 = [当前项目 ▾] [+ 新会话]；B/S = [会话] [+ 新会话]
+│   └─ 主体：会话历史列表（新建 / 打开 / 删除）
+└─ 底部导航：形态 1 = 项目 · 设置；B/S = 设置
+
+路由（形态 1）
+/                          → 重定向 /projects
+/projects                  项目列表（卡片：名称、说明、最近会话、更新时间）＋新建项目
+/projects/:pid/chat/:sid?  聊天会话（消息区；无轨迹栏；形态 1 可「存为文档」）
+/projects/:pid/docs/:did?  文档（Markdown 列表 + 编辑器/预览）
+/projects/:pid/files       项目文件（只读树 + 预览；P1 编辑）
+/projects/:pid/terminal    终端（P1；本期入口隐藏/占位）
+/settings                  实例设置（模型、技能、MCP）
+/chat/:sid?                聊天（等价形态 1 的当前项目聊天）
+
+路由（B/S，auth.mode=gateway）
+/  →  /chat ;  /chat/:sid? 会话（无项目壳 / 无文档·文件 / 无「存为文档」）
+/settings                  实例设置
+/projects*  → 重定向 /chat（含 /projects/:pid/docs*、/files）
 ```
 
 **模块与职责**
@@ -198,6 +209,7 @@ Electron 打包与桌面安装包、gateway / SSO 接入、多副本、长期记
 5. **文件**：项目文件树只读浏览；请求路径必须落在项目目录内（越界 400/403）。
 6. **设置**：技能/MCP 实例级管理（写权限仍 `WRITE_USER_IDS`）。
 7. **隔离验证**：两个标签页 alice / bob，各自项目、会话、文档、文件树互不可见；猜对方 id 读取 → 404。
+8. **B/S 视图（2026-12-29）**：`?uid=alice` 进入 → 落 `/chat`；侧栏无项目/文档/文件入口；「+ 新会话」→ 默认项目下建会话（`POST /api/sessions` 不传 `projectId`）→ `/chat/<sid>`；`/projects*` 重定向 `/chat`。
 
 ### 3.7 数据模型与接口 delta（给后端的交接口径）
 
@@ -229,6 +241,30 @@ Electron 打包与桌面安装包、gateway / SSO 接入、多副本、长期记
 | 终端 / 编程执行 | ❄ 新建（P1） | 依赖执行面改造（§6） |
 | `desktop/` Electron 壳、sidecar | ✅ 保留在仓 | 形态 1 预留，本期不打包（docs/specs/02_architecture.md §3.3） |
 
+### 3.9 形态界面差异（2026-12-29「界面布局与交互调整」；未决 5 条见 `docs/_inbox/2026-12-29_布局交互调整_方案.md` §1.5）
+
+**形态判定 [ASSUMPTION]**：`GET /api/health` 的 `auth.mode` —— `local` = 形态 1（个人智能体助理 / Desktop），`gateway` = B/S（智能体微服务）。不新增环境变量；后端接口不区分形态（同一套 `/api/*`）。
+
+| 元素 / 入口 | 形态 1（local） | B/S（gateway） |
+|---|---|---|
+| 侧栏当前项目下拉 | ✅（会话面板头行） | ❌ |
+| 底部导航「项目」/ `/projects` 项目列表页 | ✅ | ❌（`/projects*` → 重定向 `/chat`） |
+| 项目头 + tabs（会话 / 文档 / 文件） | ✅ | ❌（无项目壳） |
+| `/projects/:pid/docs*`、`/files` 路由 | ✅ | ❌（重定向 `/chat`） |
+| 「存为文档」入口 | ✅ | ❌ |
+| 会话落库项目 | 当前选中项目（下 R4 解析） | 用户默认项目「未归类」（`POST /api/sessions` 不传 `projectId`，后端 `ensure_default`） |
+| 会话列表数据源 | `GET /api/sessions?projectId=<当前>` | `GET /api/sessions`（不传 `projectId` = 该用户全部会话） |
+| 侧栏折叠（56px 图标轨） | ✅ | ✅ |
+| 调用轨迹 / 原始事件流 | ❌ 前端已删 | ❌ 前端已删 |
+
+**五条规则（R1–R5）**
+
+- **R1 侧栏折叠**：展开 / 折叠（56px 图标轨）二态；状态存 `localStorage['murre.sidebarCollapsed']`；`<768px` 仍走现有抽屉（不适用折叠）；折叠态保留：品牌、头像、新会话、导航图标（形态 1 含项目）。
+- **R2 B/S 弱化项目**：按上表隐藏；B/S 不出现「项目 / 文档 / 文件」入口与文案；默认项目由后端在建会话时幂等创建；后端接口/表不变。
+- **R3 合并视图**：删独立的「当前项目」块；侧栏只有一个「会话」面板（头行含当前项目下拉，仅形态 1），主体默认显示会话历史。
+- **R4 新会话全局新增**：按钮常驻面板头、任何路由可点；目标项目解析（形态 1）：当前选中项目 → `localStorage['murre.lastProjectId']`（仍在清单内）→ 默认项目「未归类」；B/S 固定默认项目（不传 `projectId`）；当前页有未保存保护先确认（取消则不建）；成功后跳 `/projects/:pid/chat/:sid`（形态 1）/ `/chat/:sid`（B/S）。
+- **R5 移除调用轨迹视图**：删 `ChatPage` 右栏轨迹卡与「原始事件流」、`trace*` 状态、`renderTrace`/`runToTrace`；**保留** SSE 事件、`runs/events` 落库、`/api/sessions/{sid}/detail`、`/openapi/v1`；消息区、thinking、轮数/上一轮状态文案保留。
+
 ---
 
 ## 四、分期与验收标准（可验证）
@@ -252,6 +288,23 @@ Electron 打包与桌面安装包、gateway / SSO 接入、多副本、长期记
 | A7 | 接口：`/api/apps*` 404；`/openapi/v1/apps*` 404，`/openapi/v1/mcp-servers` + probe 200；openapi 会话/问答带 `projectId` 正常 |
 | A8 | 回归全绿：`pytest`、`tsc+build`、`identity.test`、`desktop node --test`、`e2e`（local + gateway 各 27/27，改后断言）、`accept`（单实例 8/8）、`openapi_accept`、`gateway_accept` G1–G9、sidecar 探针 |
 | A9 | 人工 1 步：浏览器打开 `/?uid=alice`，按 §3.6 走通 A1–A5，截图存 `docs/acceptance/e2e/`（不入库） |
+
+### 迭代 2026-12-29：界面布局与交互调整（I1–I10）
+
+状态：⚪ 待实施（规格全文 `docs/_inbox/2026-12-29_布局交互调整_方案.md`；Pixel 更新 `docs/design/04_ui_ux_design.md` 后交 Forge）
+
+| # | 判据（操作与应见见方案 §6.2） |
+|---|---|
+| I1 | 形态 1 侧栏只有「会话」面板（头行 [当前项目▾][+ 新会话]），无独立「当前项目」块 |
+| I2 | 侧栏折叠为 56px 图标轨，刷新保持；再点恢复 248px；<768px 仍抽屉 |
+| I3 | 形态 1 任意路由（含 `/settings`）点「+ 新会话」→ 落当前/上次选中/默认项目并跳转；有未保存保护时先确认 |
+| I4 | 聊天页无轨迹右栏 / 「调用轨迹」/ 「原始事件流」；消息、thinking、发送/停止、轮数文案、「存为文档」正常 |
+| I5 | 形态 1 `/projects`、`/docs`、`/files` 不回归 |
+| I6 | B/S（gateway）`?uid=alice` 落 `/chat`；无项目/文档/文件入口与文案；底部导航仅「设置」 |
+| I7 | B/S「+ 新会话」：`POST /api/sessions` 不带 `projectId` → 201 落默认项目 → `/chat/<sid>`；刷新会话仍在侧栏 |
+| I8 | B/S 访问 `/projects`、`/projects/*`、`/docs*`、`/files` → 重定向 `/chat` |
+| I9 | B/S 侧栏折叠同 I2；身份头像 + 切换用户可用 |
+| I10 | B/S 跨用户隔离不回归（bob 不可见 alice 会话；猜 sid → 404） |
 
 ### P1 —— 编程与终端模式（形态 1 的核心增值，B/S 也能用）
 
@@ -316,3 +369,5 @@ Electron 打包与桌面安装包、gateway / SSO 接入、多副本、长期记
 | 日期 | 版本 | 变更 |
 |---|---|---|
 | 2026-12-29 | v1.0 | 首版：需求解读 D1–D5、存量摸底（界面/接口/数据/三份现状文档）、两形态定义、apps 移除结论、IA/路由、用户与记忆模型、差距表、P0–P2 分期与验收、影响面、5 条未决问题 |
+| 2026-12-29 | v1.1 | 按 `docs/conventions.md` 迁入 `docs/requirements/`；`related` 引用补仓库根相对路径 |
+| 2026-12-29 | v1.2 | 「界面布局与交互调整」（owner 2026-12-29）：§3.5 侧栏/路由改版；新增 §3.9 形态界面差异（形态判定 = `health.auth.mode`）与 R1–R5；§3.6 增 B/S 视图流程；§4 增迭代验收 I1–I10；未决 5 条见 `docs/_inbox/2026-12-29_布局交互调整_方案.md` §1.5 |

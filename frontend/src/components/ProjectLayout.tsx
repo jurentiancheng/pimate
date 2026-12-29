@@ -1,46 +1,32 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { Link, Outlet, useLocation, useParams } from 'react-router-dom';
 import * as api from '../api';
 import { Empty, Notice, Skeleton } from './ui';
 import ProjectTabs from './ProjectTabs';
-import type { ProjectItem, SessionSummary } from '../types';
+import { confirmLeave } from '../leaveGuard';
+import type { ProjectItem } from '../types';
 
 export interface ProjectCtxValue {
   pid: string;
   project: ProjectItem | null;
   canRequest: boolean;
-  sessions: SessionSummary[];
-  reloadSessions: () => Promise<void>;
-  /** 页面注册「离开确认」；返回 false 表示用户取消（docs/design/04_ui_ux_design.md §2.3 未保存保护） */
-  setGuard: (fn: (() => boolean) | null) => void;
-  confirmLeave: () => boolean;
 }
 
 const Ctx = createContext<ProjectCtxValue | null>(null);
 
-export function useProject(): ProjectCtxValue {
-  const value = useContext(Ctx);
-  if (!value) throw new Error('useProject 必须在 /projects/:pid/* 路由内使用');
-  return value;
+/** B/S 不走 ProjectLayout（没有项目壳），所以这里返回 null 而不抛错（04 §8 H10） */
+export function useProject(): ProjectCtxValue | null {
+  return useContext(Ctx);
 }
 
-/** 项目壳：项目头 + tabs + Outlet；会话列表由 App 拉（侧栏共用同一份数据） */
-export default function ProjectLayout({
-  sessions,
-  reloadSessions,
-  canRequest,
-}: {
-  sessions: SessionSummary[];
-  reloadSessions: () => Promise<void>;
-  canRequest: boolean;
-}) {
+/** 项目壳（仅形态 1）：项目头 + tabs + Outlet；会话列表归侧栏，这里不再持有 */
+export default function ProjectLayout({ canRequest }: { canRequest: boolean }) {
   const { pid = '' } = useParams();
   const { pathname } = useLocation();
   const [project, setProject] = useState<ProjectItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const guardRef = useRef<(() => boolean) | null>(null);
 
   const load = useCallback(async () => {
     if (!pid || !canRequest) {
@@ -65,11 +51,6 @@ export default function ProjectLayout({
   useEffect(() => {
     void load();
   }, [load]);
-
-  const setGuard = useCallback((fn: (() => boolean) | null) => {
-    guardRef.current = fn;
-  }, []);
-  const confirmLeave = useCallback(() => !guardRef.current || guardRef.current(), []);
 
   const active = pathname.includes('/docs') ? 'docs' : pathname.includes('/files') ? 'files' : 'chat';
   const sid = pathname.match(/\/chat\/([^/]+)/)?.[1] ?? null;
@@ -130,9 +111,7 @@ export default function ProjectLayout({
         </div>
       ) : null}
 
-      <Ctx.Provider
-        value={{ pid, project, canRequest, sessions, reloadSessions, setGuard, confirmLeave }}
-      >
+      <Ctx.Provider value={{ pid, project, canRequest }}>
         <div className="project-body">
           <Outlet />
         </div>

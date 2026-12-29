@@ -124,6 +124,15 @@ export function SwitchIcon() {
   );
 }
 
+export function CollapseIcon({ dir = 'left' }: { dir?: 'left' | 'right' }) {
+  return (
+    <svg {...box}>
+      <path d="M4 4v16" />
+      <path d={dir === 'left' ? 'M15 8l-4 4 4 4' : 'M10 8l4 4-4 4'} />
+    </svg>
+  );
+}
+
 export function LogoMark() {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">

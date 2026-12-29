@@ -1,10 +1,12 @@
 ---
 title: P0 UI/UE 设计：B/S 基本产品形态（项目 → 会话 → 文档 / 文件）
-status: ✅ 基线 v1.0（已按本文实施；落点表与走查读数见 `docs/archive/43_p0_impl_report.md`）
+status: 🟡 基线 v1.1（v1.0 已实施；v1.1 = 布局与交互调整 delta，待 Forge 按 §11 实施）
+version: v1.1
 date: 2026-12-29
 branch: liuxuan/dual-form（PR #5 已合并到工作区 HEAD ed89a7e）
+related: `docs/_inbox/2026-12-29_布局交互调整_方案.md`、`docs/requirements/01_product_framework.md`（v1.2 §3.5、§3.9）、`docs/specs/03_data_and_api_contract.md`（v1.1）
 inputs: `docs/requirements/01_product_framework.md`（§3.3–§3.8、§4 P0 A1–A9）、`docs/specs/03_data_and_api_contract.md`、frontend/src（React 18 + Vite + react-router-dom v6，零 UI 库）、`docs/archive/35_m1_manual_verify.md`
-owner 决定: Q1–Q5 全按 Atlas 推荐（终端/编程不进 P0；uid 维持；移除 apps；文档=项目内 md；代码文件只读、文档可编辑）
+| owner 决定: Q1–Q5 全按 Atlas 推荐（终端/编程不进 P0；uid 维持；移除 apps；文档=项目内 md；代码文件只读、文档可编辑）；v1.1 Q1–Q5 按推荐（形态判定=health.auth.mode；折叠=56px 图标轨；B/S 旧路径重定向 `/chat`；无 pid 时新会话走「上次选中项目→默认项目」；原始事件流随轨迹一起删） |
 ---
 
 # P0 UI/UE 设计
@@ -12,6 +14,8 @@ owner 决定: Q1–Q5 全按 Atlas 推荐（终端/编程不进 P0；uid 维持�
 ## 0. 一句话
 
 把「Pi 能力演示控制台」（对话 / 技能 / MCP 三页 + 业务系统下拉）改成「Murre 工作台」：**侧栏是身份 + 项目 + 会话；主区是项目下的会话 / 文档 / 文件；技能与 MCP 退到 `/settings`；业务系统维度从界面彻底消失。**
+
+**v1.1（布局与交互调整）**：同一套 core 出两种界面视图——**形态 1（`auth.mode=local`）** 保留项目/文档/文件；**B/S（`auth.mode=gateway`）** 只做问答：没有项目入口、项目头、文档/文件页与「存为文档」，会话落在后端自动建的默认项目里但界面不出现「项目」二字。侧栏可折叠成 **56px 图标轨**；「当前项目」下拉并入「会话」面板头行（不再有独立块）；`+ 新会话` 全局可用；**调用轨迹与原始事件流整块删除**（两种形态都删，SSE 与落库不动）。
 
 复用现有实现，不引依赖、不引组件库：
 - 视觉变量沿用 `styles.css` `:root`（`--bg/--panel/--panel-2/--panel-3/--line/--text/--muted/--brand/--ok/--warn/--error/--info/--radius/--radius-sm/--mono/--ring`），**不新增颜色字面量**。
@@ -22,48 +26,90 @@ owner 决定: Q1–Q5 全按 Atlas 推荐（终端/编程不进 P0；uid 维持�
 
 ## 1. 全局框架（App shell）
 
+**形态 1（`auth.mode=local`）· 侧栏展开**
+
 ```
 ┌───────────────┬────────────────────────────────────────────────────────┐
 │ 侧栏 248px     │ 横幅区（按需：uid 非法 / 未带身份 / 后端未连通 / 403）      │
 │ ┌───────────┐ ├────────────────────────────────────────────────────────┤
-│ │◈ Murre    │ │ 项目头（项目名 + 操作） + ProjectTabs：会话 · 文档 · 文件   │
+│ │◈ Murre  ‹ │ │ 项目头（项目名 + 操作） + ProjectTabs：会话 · 文档 · 文件   │
 │ │智能体工作台 │ ├────────────────────────────────────────────────────────┤
 │ └───────────┘ │                                                        │
 │ 身份 alice [切换] │              页面主体（各页见 §2）                    │
 │ ┌───────────┐ │                                                        │
-│ │当前项目 ▾  │ │                                                        │
+│ │会话  [项目▾][+ 新会话]│ ← 合并面板头行（形态 1）                             │
+│ │ · 会话 1 🗑 │ │                                                        │
+│ │ · 会话 2 🗑 │ │                                                        │
 │ └───────────┘ │                                                        │
-│ 会话列表       │                                                        │
-│  [+ 新会话]    │                                                        │
-│  · 会话 1      │                                                        │
-│  · 会话 2      │                                                        │
-│                │                                                        │
 │ 项目   设置    │                                                        │
 └───────────────┴────────────────────────────────────────────────────────┘
 ```
 
-### 1.1 设计裁决（对 docs/requirements/01_product_framework.md §3.5 的细化，**以此文为准**）
+**B/S（`auth.mode=gateway`）· 侧栏展开**（无项目头/tabs，主区只有消息区）
+
+```
+┌───────────────┬────────────────────────────────────────────────────────┐
+│ 侧栏 248px     │ 横幅区（按需：uid 非法 / 未带身份 / 后端未连通）           │
+│ ┌───────────┐ ├────────────────────────────────────────────────────────┤
+│ │◈ Murre  ‹ │ │                                                        │
+│ └───────────┘ │          聊天页 /chat/:sid?（单列，§2.2）               │
+│ 身份 alice [切换] │                                                        │
+│ ┌───────────┐ │                                                        │
+│ │会话  [+ 新会话]│ │                                                        │
+│ │ · 会话 1 🗑 │ │                                                        │
+│ └───────────┘ │                                                        │
+│ 设置           │                                                        │
+└───────────────┴────────────────────────────────────────────────────────┘
+```
+
+**侧栏折叠态（两种形态相同，56px 图标轨）**
+
+```
+┌────┐
+│ ›  │ 展开按钮（aria-label 展开侧栏）
+│ ◈  │ 品牌 logo → 形态1 /projects，B/S /chat
+│ A  │ 头像（当前用户，title=uid；点击=切换用户 Modal 或本地模式提示）
+│ ＋ │ 新会话（title=新会话）
+│ ≡  │ 会话（点击展开侧栏并停在会话面板）
+│ ▤  │ 项目（仅形态 1 → /projects）
+│ ⚙  │ 设置（→ /settings）
+└────┘
+```
+
+### 1.1 设计裁决（对 docs/requirements/01_product_framework.md §3.5、§3.9 的细化，**以此文为准**）
 
 | # | 裁决 | 理由 |
 |---|---|---|
-| D-1 | **会话列表只放在侧栏**；聊天页不再渲染 `sessions-panel`（现有 `ChatPage.tsx:500` 的 `.sessions-panel` 删除） | docs/requirements/01_product_framework.md §3.5 侧栏与聊天页都写了「左侧会话列表」，出现两份。侧栏是全局唯一入口，聊天页省一栏，宽屏给消息 + 轨迹 |
-| D-2 | **文件入口放项目头 tabs，不放侧栏底部**。侧栏底部只有 `项目`、`设置` | docs/requirements/01_product_framework.md §3.5 底部是「项目 · 文档 · 设置」，但文件页没入口。文件/文档都是项目内页，收进 ProjectTabs 更一致 |
+| D-1 | **会话列表只放在侧栏**；聊天页不再渲染 `sessions-panel`（现有 `ChatPage.tsx:500` 的 `.sessions-panel` 删除） | docs/requirements/01_product_framework.md §3.5 侧栏与聊天页都写了「左侧会话列表」，出现两份。侧栏是全局唯一入口，聊天页省一栏 |
+| D-2 | **文件入口放项目头 tabs，不放侧栏底部**。侧栏底部只有 `项目`、`设置`（B/S 只有 `设置`） | docs/requirements/01_product_framework.md §3.5 底部是「项目 · 文档 · 设置」，但文件页没入口。文件/文档都是项目内页，收进 ProjectTabs 更一致 |
 | D-3 | **`/projects/:pid/terminal` 本期不注册路由**（不显示灰按钮、不留占位页） | 点不动/空壳按钮是负体验；访问该路径落 404 页（带「返回项目」） |
 | D-4 | **没有全局 Toast 体系**。「存为文档」「已保存」用**就地状态**（按钮文字 / 行内徽标）表达 | 少一套组件与 z-index 冲突；保存成功本身就是原地可见结果 |
 | D-5 | **加载态用骨架/行内 `Spinner`，禁用全屏遮罩 Spin** | SOUL 验收否决项；页面骨架让「哪块在加载」可读 |
 | D-6 | 侧栏「项目选择器」沿用现有 `.app-picker` 的 DOM 结构，只改 label 与数据源（`/api/projects`） | 最小 diff，样式不重写 |
+| D-7 | **形态判定 = `health.auth.mode`**：`local` → 形态 1，`gateway` → B/S；`isBS` 只在 `App.tsx` 算一次，经 context/props 下传（不新增环境变量，各页不各自读 health） | 方案 §1.3；前端已有该信号（`App.tsx:117`） |
+| D-8 | **侧栏折叠 = 56px 图标轨**（不是隐藏）；状态存 `localStorage['murre.sidebarCollapsed']`（`'1'`/`'0'`）；`<768px` 抽屉态不渲染折叠按钮 | 方案 Q2 推荐；折叠态保留全部入口，只藏文字与会话列表 |
+| D-9 | **B/S 界面不出现「项目 / 文档 / 文件 / 未归类」字样**：不渲染项目下拉、底部「项目」导航、项目头、ProjectTabs、`/projects*`、`/docs*`、`/files` 与「存为文档」；路由收敛为 `/chat/:sid?` + `/settings`；会话列表取 `GET /api/sessions`（不带 `projectId`），新会话 `POST /api/sessions` **不传 `projectId`**（后端 `ensure_default` 落默认项目） | 方案 R2 / §3.1；「兼容项目概念」在后端数据里，不在界面上 |
+| D-10 | **「当前项目」下拉并入「会话」面板头行**（形态 1），删掉独立的「当前项目」块；面板主体默认就是会话历史 | 方案 R3；一个面板一个头行 |
+| D-11 | **删调用轨迹与原始事件流**（两种形态都删）：右栏 `trace-card`、`trace/rawEvents/traceOpen`、`runToTrace/renderTrace`、`.trace-*` CSS；**保留** SSE 全部事件、`runs/events` 落库、`/detail`、`/openapi/v1`、`thinking` details、`runs` 轮数/状态文案 | 方案 R5 / Q5 推荐 |
 
 ### 1.2 侧栏（`App.tsx` 内，拆为 `components/Sidebar.tsx` 亦可）
 
-自上而下 5 段，段间 `gap: 16px`，与现状一致：
+**两态**：展开（248px，默认）/ 折叠（56px 图标轨，D-8）。状态写 `localStorage['murre.sidebarCollapsed']`（缺省 `'0'`）；折叠按钮在品牌行右端（`.sidebar-toggle`，`aria-label` / `title` = `折叠侧栏` / `展开侧栏`，`aria-expanded={!collapsed}`）；`<768px` 走现有抽屉（`nav-open` + `.scrim`），折叠按钮不渲染。
+
+**展开态，自上而下 4 段**，段间 `gap: 16px`：
 
 | 段 | 内容 | 行为 |
 |---|---|---|
-| 品牌 | `LogoMark` + 主标题 `Murre` + 副标题 `智能体工作台` | 点击回 `/projects`。**删掉**「Pi 智能体基座 / Demo 控制台」（`App.tsx:107-108`） |
-| 身份 | 一行：圆形字母头像（uid 首字母大写）+ `当前用户：<uid>` + 右侧 `切换` 按钮 | `local` 模式显示 `本地模式`，不显示切换。`切换` 打开 Modal（见下）。**无 uid** 时显示 `未带身份`（红字），`切换` 按钮仍可用 |
-| 项目选择器 | label `当前项目` + `<select>`（选项：`全部项目` + 用户项目按 `updated_at` 倒序） | 选项目 → `/projects/:pid/chat`；选 `全部项目` → `/projects`。**无「业务系统」字样** |
-| 会话列表 | 头部 `会话` + `+ 新会话` 按钮；列表项：标题（1 行 ellipsis）+ 相对时间（`format.ts` 现有格式化）；hover 出现删除图标 | 只在「当前在某个项目路由内」时显示；否则整段显示空提示「选择一个项目后查看会话」。新会话：`POST /api/sessions {projectId}` → 跳 `/projects/:pid/chat/:sid`。删除：二次确认 Modal → `DELETE /api/sessions/:sid`。当前会话高亮沿用 `.session-item.active` |
-| 底部导航 | 两个 `NavLink`：`项目`(→`/projects`)、`设置`(→`/settings`) | 不是 3 个：没有 `文档`（在项目 tabs 内，D-2） |
+| 品牌行 | `LogoMark` + 主标题 `Murre` + 副标题 `智能体工作台` + 右侧折叠按钮 `‹` | 点击 logo 回 `/projects`（形态 1）或 `/chat`（B/S）。**删掉**「Pi 智能体基座 / Demo 控制台」（`App.tsx:107-108`） |
+| 身份 | 一行：圆形字母头像（uid 首字母大写）+ `当前用户：<uid>` + 右侧 `切换` 按钮 | 形态 1（`local`）显示 `本地模式`，不显示切换；B/S 无 uid 时显示 `未带身份`（红字），`切换` 可用。`切换` 打开 Modal（见下） |
+| 会话面板（R3 合并） | **头行**：形态 1 = `[当前项目 <select>]` + `[+ 新会话]`；B/S = 标签 `会话` + `[+ 新会话]`。**主体** = 会话历史列表（默认视图）：项 = 标题（1 行 ellipsis）+ 相对时间，hover 出删除图标；空态见 §5 | 项目下拉：选项 = `GET /api/projects`（`updatedAt` 倒序），无「全部项目」项（项目页走底部导航）；当前值 = URL `pid` → `localStorage['murre.lastProjectId']`（仍在清单内）→ 第一项；清单为空时显示禁用占位 `默认项目（未归类）`（仅展示，不落库）。选项目 → `navigate('/projects/:pid/chat')` + 写 `murre.lastProjectId`。**`+ 新会话` 全局可用**（仅 `creatingSession`/`!canRequest` 禁用）：形态 1 目标项目 = 当前 `pid` → `lastProjectId`（仍在清单内）→ 不传 `projectId`（后端默认项目）；B/S 不传 `projectId`；成功后跳 `/projects/<pid>/chat/<sid>`（形态 1）或 `/chat/<sid>`（B/S）。当前页有未保存修改时**先确认**，取消则不建会话。失败在面板头下方行内红字，不清空页面。删除：二次确认 Modal → `DELETE /api/sessions/:sid`。当前会话高亮 `.session-item.active` |
+| 底部导航 | 形态 1：`项目`(→`/projects`)、`设置`(→`/settings`)；B/S：只有 `设置` | 形态 1 的 `项目` 与 B/S 不渲染「项目」是 D-9 的硬约束 |
+
+**折叠态（56px）**：只渲染图标按钮，纵向排列，顺序 = 展开按钮 `›` → 品牌 logo → 头像（`title`=uid）→ `+ 新会话` → 会话（`≡`，点击 = 展开侧栏并停在会话面板，不跳路由）→ 项目（**仅形态 1**）→ 设置。每个图标必须有 `title` 与 `aria-label`（文字节点不渲染，不是 `opacity:0`）；**会话列表与项目下拉在折叠态不渲染**；点 `+ 新会话` 行为同展开态（含未保存确认）。折叠态下 `min-width: 0`，不出现横向滚动。
+
+**会话面板空态**：形态 1 = `当前项目还没有会话` + 一行 `点「+ 新会话」开始`；B/S = `还没有会话` + 同提示；加载中 = 3 条 `.skeleton` 行；项目下拉加载失败 = 下拉显示 `加载失败` + 重试图标按钮。
+
+**B/S 模式限制（D-9）**：项目下拉、底部「项目」导航、项目头、ProjectTabs、`/projects*`、`/docs*`、`/files`、「存为文档」全部不渲染；任何界面文案不得出现 `项目` / `未归类`（`标签 = 会话`，`aria-label` 同样避免）。
 
 **切换用户 Modal**（`Modal` 复用）：
 - 说明文案：「每个标签页独立身份（存在本标签页的 sessionStorage）。在新标签页打开以下链接即可切换。」
@@ -96,7 +142,21 @@ owner 决定: Q1–Q5 全按 Atlas 推荐（终端/编程不进 P0；uid 维持�
 | `/projects/:pid/docs/:did` | `DocsPage` | 打开文档（`did` = 文件名，含 `.md`，`encodeURIComponent`） |
 | `/projects/:pid/files` | `FilesPage` | 文件树（query `?path=` 选中文件，便于分享/刷新保留） |
 | `/settings` | `SettingsPage` | tabs：技能 / MCP / 实例 |
-| `*` | `NotFoundPage` | 「页面不存在」+ 返回 `/projects` |
+| `*` | `NotFoundPage` | 「页面不存在」+ 返回 `/projects`（B/S 返回 `/chat`） |
+
+**B/S 视图路由（`isBS === true` 时注册；同一份 `App.tsx` 按 `isBS` 分支）**
+
+| 路径 | 组件 / 行为 | 说明 |
+|---|---|---|
+| `/` | `<Navigate to="/chat" replace />` | B/S 落地页 |
+| `/chat` | `ChatPage`（`isBS`，无项目壳） | 新会话（未建 session） |
+| `/chat/:sid` | `ChatPage` | 打开会话 |
+| `/settings` | `SettingsPage` | 同形态 1 |
+| `/projects`、`/projects/:pid`、`/projects/:pid/chat`、`/projects/:pid/docs`、`/projects/:pid/docs/:did`、`/projects/:pid/files` | `<Navigate to="/chat" replace />` | 旧路径/书签全部收敛 |
+| `/projects/:pid/chat/:sid` | `<Navigate to="/chat/:sid" replace />` | 保留 sid |
+| `*` | `NotFoundPage` | 按钮 `返回会话` → `/chat` |
+
+> B/S 下不渲染 `ProjectLayout` / `ProjectTabs`；`isBS` 由 `App.tsx` 算一次（`D-7`）并下传，`ChatPage` 的 `useProject` 在 B/S 下必须是可选（见 §8 H10）。
 
 **项目上下文 Provider（`hooks/useProjectContext.ts` 或 `components/ProjectLayout.tsx`）**：路由参数 `pid` → 拉 `GET /api/projects/{pid}` 与 `GET /api/sessions?projectId={pid}`；`404` → 渲染「项目不存在」空态（不跳转，避免与横幅打架）；`loading` → 项目头骨架。所有 `/projects/:pid/*` 共用此 Layout（项目头 + ProjectTabs + `<Outlet/>`）。
 
@@ -148,28 +208,38 @@ page-head：h1「项目」/ 副标题「每个项目有独立的会话、文档�
 
 ---
 
-### 2.2 `/projects/:pid/chat/:sid?` 会话（改 `pages/ChatPage.tsx`）
+### 2.2 `/projects/:pid/chat/:sid?`（形态 1）与 `/chat/:sid?`（B/S）会话（改 `pages/ChatPage.tsx`）
 
-**布局（`.chat-page` 内，flex 横向）**
+**布局（单列，D-11：无轨迹右栏）**
 ```
-┌ messages-card (flex:1) ──────────────────────────┬ trace-card 340px ┬
-│ panel-head: 会话标题（可空→「新会话」） · 状态徽标   │ 折叠时 40px     │
-│ messages（滚动区）                                 │ ↓ 展开见下     │
-│ composer（底部固定）                               │                │
-└──────────────────────────────────────────────────┴────────────────┘
+┌ messages-card（满宽）──────────────────────────────────────────────┐
+│ panel-head：会话标题（可空→「新会话」）· 状态徽标                     │
+│ messages（滚动区）：气泡 / thinking details / 空态 suggest-grid      │
+│ composer（底部固定）                                                │
+└────────────────────────────────────────────────────────────────────┘
 ```
 
-**保留**：气泡、`▍` 流式光标、`thinking` details、`suggest-grid` 空会话建议、composer（Enter 发送 / Shift+Enter 换行、发送/停止）、SSE 帧解析、轨迹 `trace-item`（skill / mcp running/ok/error / agent / usage）、`raw-events` details。
-**删除**：`sessions-panel`（D-1）、`appId` prop 与 `createSession({appId})`、页头那句「输入问题 → Pi 规划 → 技能/MCP 调用 → 最终回答」（`ChatPage.tsx:456`，营销口气，去掉）。
+**保留**：气泡、`▍` 流式光标、`thinking` details、`suggest-grid` 空会话建议、composer（Enter 发送 / Shift+Enter 换行、发送/停止）、SSE 帧解析、`runs` 轮数与「上一轮 …」状态文案、`run_error` 提示、停止/发送、会话标题。
+**删除**：`sessions-panel`（D-1）、`appId` prop 与 `createSession({appId})`、页头那句「输入问题 → Pi 规划 → 技能/MCP 调用 → 最终回答」（`ChatPage.tsx:456`）、**右栏 `trace-card`（调用轨迹 + 原始事件流）、`trace`/`rawEvents`/`traceOpen` 状态、`runToTrace()`/`renderTrace()`、各 SSE 分支的 `setTrace(...)`、`.trace-*` CSS**（D-11；SSE 订阅与 `messages` 处理逻辑不变）。
 
-**新增交互**
+**两形态差异**
+
+| 项 | 形态 1（`/projects/:pid/chat/:sid?`） | B/S（`/chat/:sid?`） |
+|---|---|---|
+| 外框 | 项目头 + ProjectTabs（§1.4） | 无项目头/tabs，页面满宽 |
+| 会话列表数据源 | 侧栏 `GET /api/sessions?projectId=<pid>` | 侧栏 `GET /api/sessions`（无参，全部） |
+| 空会话首次发送 | `POST /api/sessions {projectId: pid}` → `navigate(/projects/:pid/chat/:sid, {replace:true})` | `POST /api/sessions`（**不传 projectId**）→ `navigate(/chat/:sid, {replace:true})` |
+| 回答下 `存为文档` 按钮 | 显示（§下表） | **不渲染**（D-9） |
+| `suggest-grid` 文案 | `总结当前项目文档`、`帮我起草一份方案`、`列出这个项目的文件` | `帮我解释一个概念`、`帮我起草一段文案`、`把上面的结论整理成要点`（不含「项目/文件」字样） |
+| 会话不存在 404 | 空态 `会话不存在`，按钮 `返回项目` → `/projects/:pid/chat` | 空态 `会话不存在`，按钮 `返回会话` → `/chat` |
+
+**交互**
 
 | 交互 | 规格 |
 |---|---|
-| 未选会话直接输入 | URL 无 `:sid` 时，首次发送：`POST /api/sessions {projectId: pid}` → `navigate(/projects/:pid/chat/:sid, {replace:true})` → 立即 `POST /api/chat` |
-| 回答「存为文档」 | 每条 assistant 消息（流结束且非流式中）底部操作行：`复制` + `存为文档`。点 `存为文档` 打开 Modal：`文档名` 输入（默认 `<会话标题或「新文档」>-<YYYYMMDD-HHmm>.md`，自动补 `.md`，校验规则同 §2.3）→ 提交 `POST /api/projects/{pid}/docs`（body：name + content=该条回答 markdown 原文）。成功后消息下方按钮变为 `已存为文档 · 打开`（链接 → `/projects/:pid/docs/<name>`）。失败留在 Modal 内 `Field error` |
-| 轨迹折叠 | 沿用：`<details>` 类折叠；`trace-card` 折叠宽度 **340 → 40px**，保留竖排 toggle。**<1200px 时** escape：轨迹卡移到 messages-card 下方，全宽，默认折叠（见 §4 断点） |
-| 会话标题 | 侧栏项由 `GET /api/sessions?projectId=` 返回的 `title`（空则 `未命名会话`） |
+| 未选会话直接输入 | URL 无 `:sid` 时，首次发送按上表建会话（形态 1 用 `pid`，B/S 不传 `projectId`）→ 跳带 sid 的 URL → 立即 `POST /api/chat` |
+| 回答「存为文档」 | **仅形态 1**。每条 assistant 消息（流结束且非流式中）底部操作行：`复制` + `存为文档`。点 `存为文档` 打开 Modal：`文档名` 输入（默认 `<会话标题或「新文档」>-<YYYYMMDD-HHmm>.md`，自动补 `.md`，校验规则同 §2.3）→ 提交 `POST /api/projects/{pid}/docs`（body：name + content=该条回答 markdown 原文）。成功后消息下方按钮变为 `已存为文档 · 打开`（链接 → `/projects/:pid/docs/<name>`）。失败留在 Modal 内 `Field error` |
+| 会话标题 | 侧栏项由会话列表接口返回的 `title`（空则 `未命名会话`） |
 | 错误 | 流中断：消息气泡下方 `.bubble-error` 一行 `消息发送失败：<message>` + `重试`；401 → 全局横幅 §1.3-4 |
 
 **三态**
@@ -177,15 +247,15 @@ page-head：h1「项目」/ 副标题「每个项目有独立的会话、文档�
 | 状态 | 表现 |
 |---|---|
 | loading（打开 `:sid`） | 消息区 3 条 `.bubble.skeleton` 占位；composer 可用（不禁用） |
-| empty（无会话，无消息） | 居中 `Empty`：标题 `开始第一轮对话` + `suggest-grid`（建议项改成 3 条通用：`总结当前项目文档`、`帮我起草一份方案`、`列出这个项目的文件`）；不出现任何业务系统字眼 |
-| 不存在（项目/会话 404） | 整页空态：标题 `会话不存在`，正文 `它可能已被删除，或不属于当前用户。`，按钮 `返回项目` → `/projects/:pid/chat` |
-| 项目 404 | 标题 `项目不存在` + `返回项目列表` |
+| empty（无会话，无消息） | 居中 `Empty`：标题 `开始第一轮对话` + `suggest-grid`（按上表形态取 3 条）；不出现任何业务系统字眼 |
+| 不存在（项目/会话 404） | 整页空态：标题 `会话不存在`，正文 `它可能已被删除，或不属于当前用户。`，按钮见上表 |
+| 项目 404（仅形态 1） | 标题 `项目不存在` + `返回项目列表` |
 
 **未发身份**（gateway 无 uid）：composer 禁用，placeholder 改 `需要先带身份进入（见顶部提示）`；不发请求。
 
 ---
 
-### 2.3 `/projects/:pid/docs/:did?` 文档（新 `pages/DocsPage.tsx`）
+### 2.3 `/projects/:pid/docs/:did?` 文档（新 `pages/DocsPage.tsx`；**仅形态 1**，B/S 访问重定向 `/chat`）
 
 **布局（两栏，flex 横向，页面不整页滚动，两栏各自滚）**
 ```
@@ -221,7 +291,7 @@ page-head：h1「项目」/ 副标题「每个项目有独立的会话、文档�
 
 ---
 
-### 2.4 `/projects/:pid/files` 文件（新 `pages/FilesPage.tsx`，只读）
+### 2.4 `/projects/:pid/files` 文件（新 `pages/FilesPage.tsx`，只读；**仅形态 1**，B/S 访问重定向 `/chat`）
 
 **布局（两栏，结构同 DocsPage 但右栏是只读预览）**
 ```
@@ -254,7 +324,7 @@ page-head：h1「项目」/ 副标题「每个项目有独立的会话、文档�
 
 ---
 
-### 2.5 `/settings` 实例设置（新 `pages/SettingsPage.tsx`，包住现有 SkillsPage / McpPage）
+### 2.5 `/settings` 实例设置（新 `pages/SettingsPage.tsx`，包住现有 SkillsPage / McpPage；两形态相同）
 
 **布局**
 ```
@@ -279,7 +349,9 @@ tab 内容：
 
 ### 2.6 NotFound（`pages/NotFoundPage.tsx`）
 
-`Empty` 居中：`页面不存在` + `这个地址没有对应的页面` + 按钮 `返回项目列表`（`/projects`）。用于 `*` 路由与 `/projects/:pid/terminal`。
+`Empty` 居中：`页面不存在` + `这个地址没有对应的页面` + 按钮 `返回项目列表`（`/projects`；B/S 为 `返回会话` → `/chat`）。用于 `*` 路由与 `/projects/:pid/terminal`。
+
+> `/projects` 项目列表页（§2.1）**仅形态 1 可达**；B/S 下该路径重定向 `/chat`（§1.4）。
 
 ---
 
@@ -305,6 +377,21 @@ tab 内容：
 | `frontend/src/components/icons.tsx` | 改 | 加 5 个 16px stroke 图标：`FolderIcon`、`DocIcon`、`FileIcon`、`SettingsIcon`、`SwitchIcon`（同现有 `currentColor` + `strokeWidth 1.8` 风格） |
 | `frontend/src/components/ui.tsx` | 改 | 加 `Skeleton { width?: string; height?: string; radius?: string }`（`.skeleton` 块）；其余不动 |
 | `frontend/src/styles.css` | 改 | 新段：`.tabs/.tab`、`.project-grid/.project-card`、`.doc-list/.doc-editor/.doc-textarea`、`.file-tree/.file-viewer/.file-pre`、`.skeleton`、`.bubble-error/.bubble-actions`、`.sidebar-identity/.sidebar-sessions`；改段：`.sidebar`（固定 248，内滚动分区）、`.app-picker`→ 沿用类名只换文案。头注释与 `package.json` 的 `description` 里的「Demo」字样一并去掉 |
+
+### 3.1b v1.1 布局与交互调整 · 文件级 delta（Forge 按此施工，覆盖前表对应行）
+
+| 文件 | 动作 | 改动 |
+|---|---|---|
+| `frontend/src/App.tsx` | 改 | ① `isBS = health?.auth?.mode === 'gateway'` 算一次，经 context（`AppCtx.isBS`）下传；② 侧栏折叠 `collapsed` 初始读 `localStorage['murre.sidebarCollapsed'] === '1'`，切换时写回，并传给 `<aside className={"sidebar" + (collapsed ? " collapsed" : "")}>`；`<768` 时不渲染折叠按钮（用现有 `matchMedia('(max-width: 767px)')` 或 window resize）；③ 合并「当前项目」块与会话块为一个 `.session-panel`：头行（形态 1：项目 `<select>` + `+ 新会话`；B/S：`会话` + `+ 新会话`），主体会话列表；项目下拉不再有「全部项目」项；④ `newSession()` 全局化：去掉 `if (!pid) return`，目标项目按 D-10 解析（形态 1：`pid` → `localStorage['murre.lastProjectId']`（仍在 `projects` 清单内）→ 无（不传 `projectId`）；B/S：不传）；成功后形态 1 跳 `/projects/<pid>/chat/<sid>`、B/S 跳 `/chat/<sid>`；⑤ 选中项目时写 `murre.lastProjectId`；⑥ B/S 路由分支（§1.4）与旧路径重定向；⑦ B/S 隐藏项目下拉、底部「项目」导航、项目头/tabs（不渲染 `ProjectLayout`）；⑧ B/S `listSessions()` 无参、监听 `sid` 变化重拉；⑨ 把 `isBS` 传给 `ChatPage` |
+| `frontend/src/components/Sidebar.tsx` | 新（可选） | `App.tsx` 侧栏超 150 行时抽出；props 见 §3.2 Sidebar。折叠态分支在此渲染 |
+| `frontend/src/components/ProjectLayout.tsx` | 改 | 不再承载会话列表（列表归侧栏）；B/S 下不引用（路由分支已绕开） |
+| `frontend/src/components/ProjectTabs.tsx` | 不变 | 仅形态 1 渲染 |
+| `frontend/src/pages/ChatPage.tsx` | 改 | ① 删右栏 `trace-card`、`trace`/`rawEvents`/`traceOpen`、`runToTrace`、`renderTrace`、各 `setTrace(...)`、`.trace-*` 相关 JSX；② `agent-shell` 单列；③ 新 prop `isBS: boolean`：`存为文档` 仅 `!isBS` 渲染，空态 `suggest-grid` 按 §2.2 两套文案，首次发送 `createSession` 按形态传/不传 `projectId`；④ `useProject()` 改为可选（B/S 无 Provider 时不抛错，`pid` 从 `params` 取或 `null`）；⑤ 404 空态按钮按形态取 |
+| `frontend/src/types.ts` | 改 | 删 `TraceEntry` 及仅轨迹使用的类型（若无其他引用） |
+| `frontend/src/styles.css` | 改 | 删 `.trace-*` 整段、`.agent-shell` 两列改单列、清理 `@media` 里 `.trace-card`/`.trace-toggle` 规则；新增 `.sidebar.collapsed`、`.sidebar-toggle`、`.session-panel` / `.session-panel-head`（见 §3.3） |
+| `frontend/src/icons.tsx` 等 | 改 | 新增 `SidebarCollapseIcon`（`‹`/`›` 或 panel 图标）、`ChatIcon`（折叠态「会话」）；复用现有 `FolderIcon/DocIcon/FileIcon/SettingsIcon/PlusIcon` |
+| `frontend/src/api.ts` | 不改 | `listSessions(projectId?)`、`createSession({projectId?})` 已够用 |
+| 后端 / 脚本 / 契约 / `openapi` | 不改 | 方案 §四：无端点/字段变化（`03` 补语义注记） |
 
 ### 3.2 组件属性表
 
@@ -385,6 +472,42 @@ tab 内容：
 | `loading` | `boolean` | `false` | 否 | 骨架态 |
 | `onSelect` | `(path: string) => void` | — | 是 | 选中文件 |
 
+**Sidebar**（v1.1；放 `components/Sidebar.tsx` 或 `App.tsx` 内联）
+
+| 属性 | 类型 | 默认值 | 必填 | 说明 |
+|---|---|---|---|---|
+| `isBS` | `boolean` | — | 是 | B/S 视图（`auth.mode === 'gateway'`） |
+| `collapsed` | `boolean` | — | 是 | 折叠态（56px 图标轨） |
+| `onToggleCollapsed` | `() => void` | — | 是 | 折叠/展开按钮 |
+| `uid` | `string \| null` | — | 是 | 当前身份；`null` = 未带身份（红字） |
+| `localMode` | `boolean` | `false` | 否 | 形态 1（`local`）→ 不显示「切换」 |
+| `mobileDrawer` | `boolean` | `false` | 否 | `<768px` 抽屉态：不渲染折叠按钮，`onCloseNav` 生效 |
+| `navOpen` | `boolean` | `false` | 否 | 抽屉是否打开（`mobileDrawer` 时） |
+| `onCloseNav` | `() => void` | — | 否 | 点遮罩/选项目后关抽屉 |
+| `projects` | `ProjectItem[]` | `[]` | 否 | 形态 1 项目下拉数据（`updatedAt` 倒序） |
+| `projectsLoading` | `boolean` | `false` | 否 | 下拉骨架/禁用 |
+| `projectsError` | `string \| null` | `null` | 否 | 下拉 `加载失败` + 重试 |
+| `onReloadProjects` | `() => void` | — | 否 | 重试项目清单 |
+| `pid` | `string \| null` | `null` | 否 | 当前项目（URL `pid`，形态 1） |
+| `onSelectProject` | `(pid: string) => void` | — | 否 | 选项目（形态 1 必填） |
+| `sessions` | `SessionInfo[]` | `[]` | 是 | 会话历史（形态 1 已按 pid 过滤；B/S 全部） |
+| `sessionsLoading` | `boolean` | `false` | 否 | 列表骨架 3 行 |
+| `activeSid` | `string \| null` | `null` | 否 | 高亮项 |
+| `creatingSession` | `boolean` | `false` | 否 | `+ 新会话` 进行中（禁用） |
+| `canCreateSession` | `boolean` | `true` | 否 | `!canRequest` 时为 `false` |
+| `newSessionError` | `string \| null` | `null` | 否 | 头行下方行内红字 |
+| `onNewSession` | `() => void` | — | 是 | 全局新会话 |
+| `onOpenSession` | `(sid: string) => void` | — | 是 | 点会话项 |
+| `onDeleteSession` | `(sid: string) => void` | — | 是 | 删除会话（调用方做二次确认） |
+| `onSwitchUser` | `() => void` | — | 是 | 打开切换用户 Modal |
+
+**ChatPage（v1.1 prop delta）**
+
+| 属性 | 类型 | 默认值 | 必填 | 说明 |
+|---|---|---|---|---|
+| `isBS` | `boolean` | — | 是 | 由 `App.tsx` 传入；控制「存为文档」、`suggest-grid` 文案、建会话是否传 `projectId` |
+| `canSaveAsDoc` | `boolean` | `!isBS` | 否 | 形态 1 为 `true`；B/S 为 `false`（不渲染按钮） |
+
 ### 3.3 新增 CSS 类（只列类名与关键值，颜色全部用现有变量）
 
 | 类 | 关键样式 |
@@ -399,6 +522,10 @@ tab 内容：
 | `.skeleton` | `background:linear-gradient(90deg,var(--panel-2),var(--panel-3),var(--panel-2)); background-size:200% 100%; animation:sk 1.2s linear infinite; border-radius:inherit`；`@media (prefers-reduced-motion: reduce){ animation:none }` |
 | `.sidebar-identity` / `.sidebar-sessions` | `sidebar` 内 `overflow-y:auto` 的分区；`min-height:0` 保证会话列表可滚 |
 | `.bubble-actions` / `.bubble-error` | 12px muted 行内按钮；错误 `color:var(--error)` |
+| `.sidebar.collapsed`（v1.1） | `width:56px; padding:10px 6px`；子项 `justify-content:center`；文字节点不渲染；`overflow-x:hidden`；折叠按钮 `aria-expanded="false"` |
+| `.sidebar-toggle`（v1.1） | `width:28px;height:28px;border-radius:var(--radius-sm);background:transparent;color:var(--muted)`；hover `background:var(--panel-2);color:var(--text)`；`margin-left:auto`（品牌行右端） |
+| `.session-panel` / `.session-panel-head`（v1.1） | 面板复用 `.sessions-panel` 的 panel 写法；头行 `display:flex; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid var(--line)`；项目 `<select>` `flex:1; min-width:0`（沿用 `.app-picker select`）；`+ 新会话` `.btn .btn-primary .tiny` `flex:0 0 auto`；`newSessionError` 行 `padding:6px 10px; font-size:12px; color:var(--error)` |
+| 删（v1.1） | `.trace-card` `.trace-toggle` `.trace-list` `.trace-item` `.trace-head` `.trace-desc` `.trace-detail` `.raw-events` `.raw-list` `.raw-row` 整段；`.agent-shell` 由两列改单列（`display:flex`，唯一子项 `messages-card` `flex:1; min-width:0`） |
 
 ---
 
@@ -426,13 +553,15 @@ tab 内容：
 
 | 元素 | ≥1200px | 768–1199px | ≤767px |
 |---|---|---|---|
-| 侧栏 | 248 固定，分区各自滚 | 200 固定；身份块只显示头像 + `title`（hover 出 uid）；会话时间隐藏 | 收起：顶部 48px 条（汉堡 + 项目名 + 头像），点汉堡盖层侧栏（宽 260，遮罩点击关闭） |
-| 聊天页 | 消息 `1fr` + 轨迹 `340px`（可折到 40px） | 单列：消息在上、轨迹卡在下（默认折叠，全宽） | 单列；消息气泡 padding 收 16px；composer 吸底（`env(safe-area-inset-bottom)`） |
+| 侧栏（展开） | 248 固定，分区各自滚 | 200 固定；身份块只显示头像 + `title`（hover 出 uid）；会话时间隐藏 | 抽屉 260（`position: fixed`，遮罩点击关闭），**不提供折叠** |
+| 侧栏（折叠，v1.1） | **56** 固定；图标居中；无会话列表/无项目下拉 | **56** 固定（同上） | 不适用（抽屉态无折叠按钮） |
+| 聊天页 | **单列**：`messages-card` 占满内容区（无轨迹栏，v1.1） | 同（单列） | 单列；消息气泡 padding 收 16px；composer 吸底（`env(safe-area-inset-bottom)`） |
 | 项目网格 | 3 列（min 280） | 2 列 | 1 列 |
 | 文档/文件 | 列表 240 / 树 260 + 内容 | 列表 200 / 树 200 + 内容 | 列表收到顶部下拉（`<select>` 选文档/文件），内容全宽；`?path=` 不变 |
-| 项目头 | 项目名 + 说明（1 行 ellipsis）+ 更多菜单 + tabs | 同左，说明隐藏 | 项目名 + tabs（横向可滚） |
+| 项目头（仅形态 1） | 项目名 + 说明（1 行 ellipsis）+ 更多菜单 + tabs | 同左，说明隐藏 | 项目名 + tabs（横向可滚） |
+| 会话面板头行（v1.1） | 项目下拉 `flex:1` + `+ 新会话` 一行放得下；下拉文字 1 行 ellipsis | 同 | 同（抽屉宽 260，够放） |
 
-断点实现：新增 `@media (max-width: 1199px)`、`@media (max-width: 767px)`；现有 `@media (max-width: 1280px/1080px)` 段落里的规则若与新页冲突就删，别叠两层。
+断点实现：新增 `@media (max-width: 1199px)`、`@media (max-width: 767px)`；现有 `@media (max-width: 1280px/1080px)` 段落里的规则若与新页冲突就删，别叠两层。折叠态宽度 56 在三个断点一致，只由 `.sidebar.collapsed` 决定，不随 `@media` 变。
 
 ---
 
@@ -440,13 +569,14 @@ tab 内容：
 
 | 页面 | 加载 | 空 | 错误（含重试） | 无 uid / 非法 uid | 401 | 403 | 404 |
 |---|---|---|---|---|---|---|---|
-| 侧栏/横幅（全局） | 项目选择器 disabled + `加载中…` | 无项目：选择器只 `全部项目` | 项目清单失败 → 选择器显示 `加载失败` + 重试 icon | 横幅 §1.3-1/2；不请求 | 横幅 §1.3-4 | 横幅 §1.3-5 | — |
-| `/projects` | 骨架卡 ×3 | `还没有项目` + 新建 | Notice + 重试 | 空态「需要先带身份」 | 横幅 | — | — |
-| `/projects/:pid/chat` | 消息骨架 / 项目头骨架 | 空会话建议 | 流中断行内错误 + 重试 | banner + composer disabled | 横幅 | 文案：问答对所有 uid 开放，不设 403 态 | 项目/会话不存在空态 |
-| `/projects/:pid/docs` | 列表骨架 + 行内 Spinner | `还没有文档` | 读失败 Notice + 重试；保存失败行内红字 | banner，不请求 | 横幅 | 若接口返回 403 → Notice「没有编辑权限」+ 预览只读 | 文档不存在空态 |
-| `/projects/:pid/files` | 树骨架 + 行内 Spinner | 未选中文件提示 | 树/文件读失败 Notice + 重试；路径非法专属文案 | banner，不请求 | 横幅 | 路径越界 403 → Notice「路径非法」 | 文件不存在空态（清 `?path=`） |
+| 侧栏/横幅（全局） | 会话面板 3 行骨架；形态 1 项目下拉 disabled + `加载中…` | 形态 1 无项目：下拉禁用占位 `默认项目（未归类）`；会话面板空态（§1.2） | 项目清单失败 → 下拉 `加载失败` + 重试图标；会话列表失败 → 列表区 `加载失败` + 重试 | 横幅 §1.3-1/2；不请求 | 横幅 §1.3-4 | 横幅 §1.3-5 | — |
+| `/projects`（仅形态 1） | 骨架卡 ×3 | `还没有项目` + 新建 | Notice + 重试 | 空态「需要先带身份」 | 横幅 | — | — |
+| `/projects/:pid/chat`（形态 1） | 消息骨架 / 项目头骨架 | 空会话建议（形态 1 三句） | 流中断行内错误 + 重试；新会话失败 → 侧栏头行红字 | banner + composer disabled | 横幅 | 问答对所有 uid 开放，不设 403 态 | 项目/会话不存在空态（按钮回 `/projects/:pid/chat`） |
+| `/chat/:sid?`（B/S） | 消息骨架 | 空会话建议（B/S 三句，无「项目/文件」字样） | 同左；新会话失败 → 侧栏头行红字 | banner + composer disabled | 横幅 | 不设 403 态 | 会话不存在空态（按钮 `返回会话` → `/chat`）；`/projects*` 重定向 `/chat` |
+| `/projects/:pid/docs`（仅形态 1） | 列表骨架 + 行内 Spinner | `还没有文档` | 读失败 Notice + 重试；保存失败行内红字 | banner，不请求 | 横幅 | 若接口返回 403 → Notice「没有编辑权限」+ 预览只读 | 文档不存在空态 |
+| `/projects/:pid/files`（仅形态 1） | 树骨架 + 行内 Spinner | 未选中文件提示 | 树/文件读失败 Notice + 重试；路径非法专属文案 | banner，不请求 | 横幅 | 路径越界 403 → Notice「路径非法」 | 文件不存在空态（清 `?path=`） |
 | `/settings` | 卡片骨架 ×2 | 沿用现有空态 | 沿用现有错误块 | banner，不请求 | 横幅 | 横幅 + 写按钮 disabled/行内红字 | — |
-| `*` / `terminal` | — | — | — | — | — | — | `页面不存在` + 返回 |
+| `*` / `terminal` | — | — | — | — | — | — | `页面不存在` + 返回（形态 1 `/projects`；B/S `/chat`） |
 
 > 401 清理规则：任一请求成功后清掉「401 横幅」；无 uid 横幅不因成功响应清除（它由身份状态决定）。
 
@@ -456,14 +586,15 @@ tab 内容：
 
 | # | 流程 | 界面表现（逐步） |
 |---|---|---|
-| F1 进入 | `/?uid=alice` → `/projects` | `main.tsx` 原有逻辑写 sessionStorage、去地址栏参数不变；落地 `/projects`；无项目 → 空态引导新建 |
-| F2 建项目 | `/projects` → 新建 Modal → 提交 | 按钮 `创建中…` → 成功关 Modal → 跳 `/projects/:pid/chat`（新建会话页，URL 无 sid） |
-| F3 聊天 | 侧栏 `+ 新会话` 或直接输入 | 首次发送建会话 → URL 变 `…/chat/s_xxx`（replace，不留历史记录）→ SSE 流式 + 轨迹 → 侧栏会话项出现在顶部并高亮 |
-| F4 存为文档 | assistant 消息 `存为文档` → Modal → 提交 | 按钮变 `已存为文档 · 打开`；`文档` tab 里列表可见；磁盘落 `users/<uid>/projects/<pid>/docs/<name>.md` |
-| F5 文档 | `/projects/:pid/docs` 新建/编辑/保存 | 未保存 → 徽标 `未保存` + 离开确认；保存成功 → `已保存`；刷新后内容来自文件 |
-| F6 文件 | `/projects/:pid/files?path=…` | 树只含本项目；点文件预览；越界请求 → 「路径非法」不显示后端拼接路径 |
-| F7 设置 | `/settings` tabs | 写权限用户可改；只读身份见 §2.5；403 不丢输入 |
-| F8 隔离 | 两标签页 alice / bob | 各自项目/会话/文档/树互不可见；猜别人的 pid/sid → 「项目不存在 / 会话不存在」空态（**不是白屏、不是 500 文案**） |
+| F1 进入 | `/?uid=alice` → 形态 1 `/projects`；B/S `/chat` | `main.tsx` 原有逻辑写 sessionStorage、去地址栏参数不变；形态 1 落地 `/projects`，B/S 落地 `/chat`（无项目壳，侧栏会话列表 `GET /api/sessions`） |
+| F2 建项目（仅形态 1） | `/projects` → 新建 Modal → 提交 | 按钮 `创建中…` → 成功关 Modal → 跳 `/projects/:pid/chat`（新建会话页，URL 无 sid） |
+| F3 聊天 | 侧栏 `+ 新会话`（任意路由）或直接输入 | 形态 1：`POST /api/sessions {projectId}`；B/S：`POST /api/sessions {}`（不传 projectId）→ URL 变带 `sid`（replace）→ SSE 流式（**无轨迹右栏**）→ 侧栏会话项出现在顶部并高亮 |
+| F4 存为文档（仅形态 1） | assistant 消息 `存为文档` → Modal → 提交 | 按钮变 `已存为文档 · 打开`；`文档` tab 里列表可见；磁盘落 `users/<uid>/projects/<pid>/docs/<name>.md`。B/S 无此按钮 |
+| F5 文档（仅形态 1） | `/projects/:pid/docs` 新建/编辑/保存 | 未保存 → 徽标 `未保存` + 离开确认；保存成功 → `已保存`；刷新后内容来自文件 |
+| F6 文件（仅形态 1） | `/projects/:pid/files?path=…` | 树只含本项目；点文件预览；越界请求 → 「路径非法」不显示后端拼接路径 |
+| F7 设置 | `/settings` tabs | 两形态相同；写权限用户可改；只读身份见 §2.5；403 不丢输入 |
+| F8 隔离 | 两标签页 alice / bob（B/S） | 各自会话互不可见；猜别人的 sid → 「会话不存在」空态且按钮回 `/chat`（**不是白屏、不是 500 文案**）；形态 1 同理，按钮回 `/projects/:pid/chat` |
+| F9 折叠（v1.1） | 点侧栏折叠按钮 | 侧栏 248 → 56 图标轨，写 `localStorage['murre.sidebarCollapsed']='1'`；刷新保持折叠；再点恢复 248 |
 
 ---
 
@@ -471,20 +602,42 @@ tab 内容：
 
 **走查方式（按 SOUL 口径）**：`npm run build` + `vite preview` 产物（不是 dev server）；浏览器挂 `window.addEventListener('error')` 与 `unhandledrejection` 两个监听器，**控制台 error = 0**；每个断点（1600 / 1440 / 1200 / 1199 / 767 / 700）**设宽后重载**再读数；一轮最多 2 个页面。读数用 `getComputedStyle` / `getBoundingClientRect` / `innerText`，不靠肉眼。
 
+> v1.1 起判据拆成两套：**形态 1（`AUTH_MODE=local`）** 与 **B/S（`AUTH_MODE=gateway`）**，每轮按形态各跑 ≤10 条。v1.0 的 V7（轨迹卡读数）作废，V1 的「`select` 数 ≤1」按形态拆为「形态 1 = 1 个（且位于会话面板头行）；B/S = 0 个」。
+
+### 7.1 形态 1（`local`）
+
 | # | 定位 | 期望（可量测） |
 |---|---|---|
-| V1 | `document.body.innerText` 全站（`/projects`、chat、docs、files、settings） | 不含 `业务系统`、`Demo`、`Pi 智能体基座`、`控制台` 子串；`<select>` 数量 ≤1 且其 `id/aria-label` 属于项目选择器 |
-| V2 | 侧栏在 1600/1440/1200 宽度 | `aside.getBoundingClientRect().width === 248`；1199 宽度重载后 `=== 200`；700 宽度重载后侧栏为盖层（`position: fixed`，初始不可见） |
-| V3 | `/?uid=alice` 进入 | 地址栏不含 `?uid=`；侧栏 `innerText` 含 `alice`；落在 `/projects`；无 `Notice` 错误横幅 |
-| V4 | 无 uid 进入 `/?` | `Notice` 标题为 `未带身份`；Network 里**没有**带 `X-User-Id` 的 `/api/*` 请求；页面不是空白（可见空态文案） |
-| V5 | `/?uid=../etc` | 红色横幅 `地址栏 uid 非法`；无 `/api/sessions` 请求发出 |
-| V6 | `/projects` 卡片数 vs `GET /api/projects` 返回条数 | 相等；卡片内文字与接口 `name/description` 一致；空项目时卡片数为 0 且出现 `还没有项目` |
-| V7 | 聊天页 1200 宽 vs 1199 宽重载 | ≥1200：轨迹卡宽 `340±2` 且在消息右侧（`x` 坐标大于消息卡）；1199：轨迹卡在消息卡下方（`y` 坐标更大，宽 = 容器宽） |
-| V8 | 「存为文档」后 | 该消息按钮文本含 `已存为文档`；`/projects/:pid/docs` 列表出现该文件名；`GET /api/projects/{pid}/docs/{name}` 返回 200 且含回答原文 |
-| V9 | 文档页 编辑→改一个字→不保存直接点另一文档 | 弹出离开确认；确认后原文件 `GET` 内容**不含**改动；点保存后 `GET` 内容含改动、徽标为 `已保存` |
-| V10 | `/projects/:pid/files?path=../../etc/passwd` 与猜别人的 `:pid` | 前者预览区出现 `路径非法`；后者整页 `项目不存在`，无 5xx 文案、控制台无 error |
+| V1 | `document.body.innerText` 全站（`/projects`、chat、docs、files、settings） | 不含 `业务系统`、`Demo`、`Pi 智能体基座`、`控制台`、`调用轨迹`、`原始事件流`；`document.querySelectorAll('select').length === 1`，且该 `select` 的 `getBoundingClientRect().top` 小于会话列表首项（在 `.session-panel` 内） |
+| V2 | 侧栏宽度与折叠 | 1600/1440/1200 宽：`aside` 宽 `248`；点 `.sidebar-toggle` 后 `aside` 宽 `56`、`localStorage['murre.sidebarCollapsed'] === '1'`、**重载后仍 56**；再点回 `248`；1199 宽：展开 `200` / 折叠 `56`；700 宽：抽屉（`position:fixed`，初始不可见）且 `.sidebar-toggle` 不在 DOM；折叠态 56 下 `aside.scrollWidth <= aside.clientWidth`（无横向溢出） |
+| V3 | `/?uid=alice` 等价入口（local 免登录直接 `/`） | 落 `/projects`；侧栏 `innerText` 含 `Murre`；无 `Notice` 错误横幅；折叠态各图标 `title` 与 `aria-label` 均非空 |
+| V4 | 无 uid（仅 gateway 出现）→ 见 7.2 | — |
+| V5 | 非法 uid `/?uid=../etc`（gateway）→ 见 7.2 | — |
+| V6 | `/projects` 卡片数 vs `GET /api/projects` 返回条数 | 相等；卡片文字与 `name/description` 一致；空时卡片 0 且出现 `还没有项目` |
+| V7 | 聊天页布局（两形态共用） | `document.querySelectorAll('.trace-card,.trace-toggle,.raw-events').length === 0`；`messages-card` 宽 = `agent-shell` 内容宽（差 ≤2px）；`innerText` 不含 `调用轨迹`；`thinking` details 仍存在（有思考时） |
+| V8 | 「存为文档」 | 该消息按钮文本含 `已存为文档`；`/projects/:pid/docs` 列表出现该文件名；`GET /api/projects/{pid}/docs/{name}` 200 且含回答原文 |
+| V9 | 文档页 编辑→改一个字→不保存直接点另一文档 | 弹出离开确认；确认后原文件 `GET` 不含改动；点保存后 `GET` 含改动、徽标 `已保存` |
+| V10 | 新会话全局 + 折叠态 | 在 `/settings` 点 `+ 新会话`：Network `POST /api/sessions` body 含 `projectId`（= 当前/上次选中项目）且 201；URL `/projects/<pid>/chat/<sid>`；侧栏会话首项 `classList.contains('active')`；折叠态点 `+ 新会话` 后侧栏仍为 56（不自动展开）、成功跳转同左；在 docs 有未保存修改时点 `+ 新会话` 先弹确认，取消则**无** `POST /api/sessions` |
+| V10b | `/projects/:pid/files?path=../../etc/passwd` 与猜别人的 `:pid` | 前者预览区 `路径非法`；后者整页 `项目不存在` |
 
-**否决项**（出现即打回，不列入 10 条）：全屏 Spin 遮罩；任一页面出现 `业务系统` 文案或 app 下拉；硬编码 hex 颜色；页面 404 变白屏；写操作 403 时清空用户输入。
+> 每轮取 10 条以内（V10 与 V10b 二选一，按当轮页面）。
+
+### 7.2 B/S（`gateway`，`WRITE_USER_IDS=alice,bob`）
+
+| # | 定位 | 期望（可量测） |
+|---|---|---|
+| W1 | `http://127.0.0.1:5173/?uid=alice` 落地页 | `location.pathname === '/chat'`；地址栏不含 `?uid=`；侧栏 `innerText` 含 `alice`；无错误 `Notice` |
+| W2 | `/chat` 全页 `innerText` 与 DOM | 不含 `项目`、`未归类`、`文档`、`文件`、`调用轨迹`、`原始事件流`、`存为文档`；`document.querySelectorAll('select').length === 0`；无 `.project-head`/`.tabs`/`.doc-list`/`.file-tree` 节点；底部导航只有 `设置` |
+| W3 | 点 `+ 新会话` | Network `POST /api/sessions` 的 body **无 `projectId` 键**（`'projectId' in body === false`），201，响应 `projectId` 为 `p_` 开头的默认项目 id；URL 变 `/chat/<sid>`；侧栏首项出现并 `active` |
+| W4 | 直接访问 `/projects`、`/projects/abc`、`/projects/abc/chat`、`/projects/abc/chat/s_1`、`/projects/abc/docs`、`/projects/abc/files` | 前四个的 `location.pathname` 停在 `/chat`（第 4 个为 `/chat/s_1`）；页面无 `.project-head`/`.tabs`；无文档编辑/文件树节点；控制台 error 0 |
+| W5 | 侧栏折叠（B/S） | 点 `.sidebar-toggle` 后 `aside` 宽 `56`，重载后仍 `56`；`localStorage['murre.sidebarCollapsed'] === '1'`；折叠态 `+ 新会话` 可点（`getBoundingClientRect().width > 0`，`aria-label` 非空） |
+| W6 | 聊天页布局 | `document.querySelectorAll('.trace-card,.trace-toggle,.raw-events').length === 0`；`messages-card` 占满内容区（宽差 ≤2px）；`innerText` 无 `调用轨迹` |
+| W7 | 聊天气泡操作行 | `存为文档` 按钮数 = 0；`复制` 仍可用（若保留） |
+| W8 | 无 uid / 非法 uid | 无头打开：`Notice` 标题 `未带身份`，无带 `X-User-Id` 的 `/api/*` 请求，页面可见空态（非空白）；`?uid=../etc`：红色横幅 `地址栏 uid 非法`，无 `/api/sessions` 请求 |
+| W9 | `?uid=bob` 新标签页 | 只看到 bob 的会话；手动打开 alice 的 `/chat/<sid>` → 空态 `会话不存在`，按钮 `返回会话` 指向 `/chat`（不白屏、无 5xx 文案） |
+| W10 | `/settings` 两形态回归 | 技能/MCP 页正常；`charlie`（不在 `WRITE_USER_IDS`）写按钮 disabled 或点击 403 → 横幅 §1.3-5，输入不丢 |
+
+**否决项**（出现即打回，不列入 10 条）：全屏 Spin 遮罩；形态 1 出现 `业务系统` 文案或 app 下拉；**B/S 界面出现「项目/未归类/文档/文件」字样或项目下拉**；聊天页仍有轨迹卡/「调用轨迹」；折叠态文字溢出或横向滚动；硬编码 hex 颜色；页面 404 变白屏；写操作 403 时清空用户输入；折叠状态刷新丢失。
 
 ---
 
@@ -498,8 +651,13 @@ tab 内容：
 | H4 | 文件树隐藏 `.` 开头条目 | 在前端过滤；接口原样返回即可。别把 `.git` 之类吐到树里 |
 | H5 | 文档名的 `did` 是 URL 段 | 用 `encodeURIComponent`；后端要能解中文文件名（A4 验收要求落盘 `docs/*.md`） |
 | H6 | 品牌与文案清理 | `frontend/index.html` `<title>`、`package.json` description、`App.tsx:107-108`、`styles.css:1` 注释、README 界面段——全部改成 Murre / 智能体工作台 |
-| H7 | 不改的东西 | `/api/chat` SSE 事件形状、轨迹面板内部结构、`identity.ts` 的 sessionStorage 契约、`/api/skills*`、`/api/mcp/*` 的现有请求体（只搬位置） |
+| H7 | 不改的东西 | `/api/chat` SSE 事件形状、`runs/events` 落库、`/api/sessions/{sid}/detail`、`/openapi/v1/*`、`identity.ts` 的 sessionStorage 契约、`/api/skills*`、`/api/mcp/*` 的现有请求体（只搬位置）。v1.1 删的只是前端轨迹 UI 与状态，不是这些 |
 | H8 | 走查由我（Pixel）在 Forge 交付后按 §7 跑 | Forge 交付时贴：`build` 结果、`/api/health`、`/api/projects` 实测响应、以及 A1–A7 的 curl 返回码 |
+| H9 | v1.1 `isBS` 单点 | `isBS = health?.auth?.mode === 'gateway'` 只在 `App.tsx` 算一次，经 context/props 下传；`Sidebar` / `ChatPage` / 路由分支不得各自读 `health`（否则 health 慢返回时首屏会闪两套布局） |
+| H10 | v1.1 B/S 下 `ChatPage` 的 `useProject` | 现在 `ChatPage` 依赖 `ProjectCtx`（`pid`、`confirmLeave` 等）；B/S 不走 `ProjectLayout`，所以 `useProject()` 必须变成可选（返回 `null` 不抛错），`ChatPage` 对 `pid`/`confirmLeave` 判空；`isBS` 时 404 按钮与建议文案按 §2.2 切。二选一：可选 hook 或给 B/S 包一层轻量 Provider（无项目头） |
+| H11 | v1.1 新会话的顺序与边界 | ① `+ 新会话` 点击顺序：先走当前页离开确认（DocsPage `setGuard`）→ 再 `POST /api/sessions` → 再跳转；取消确认则**不发请求**。② 形态 1 目标项目解析：URL `pid` → `localStorage['murre.lastProjectId']` **且该 id 仍在 `projects` 清单内**（否则丢弃该键）→ 不传 `projectId`（后端 `ensure_default`）。③ 写 `murre.lastProjectId` 的时机 = 项目下拉选中或进入 `/projects/:pid/*`。④ 全局 `projects` 清单在形态 1 里拉一次即可（侧栏下拉与解析共用同一份） |
+| H12 | v1.1 折叠态可用性 | 折叠态是**不渲染文字节点**（不是 `opacity:0`），所有图标按钮必须有 `title` + `aria-label`；折叠按钮 `aria-expanded`；`<768px` 抽屉态不渲染折叠按钮；折叠状态只存 `localStorage['murre.sidebarCollapsed']`，不要写到后端/不要放 sessionStorage（换标签页应保持） |
+| H13 | v1.1 不预建默认项目 | B/S 不调 `/api/projects`，也不提前建默认项目；`GET /api/sessions` 在首次 `+ 新会话` 前返回 `[]` 属正常空态。`docs/requirements/01_product_framework.md` §3.9 为口径来源 |
 
 ---
 
@@ -509,6 +667,10 @@ tab 内容：
 - 现有 `@media (max-width: 1280px)` 与 `(max-width: 1080px)` 里对 `.sessions-panel`、`.app-picker` 的规则在会话列表移入侧栏后可能失效或不适用，需清理，否则 1199 断点的读数会被老规则抢先命中。
 - `ProjectLayout` 的 404 空态与全局横幅叠加时，横幅仍可能显示（如 401）——按 §1.3 优先顺序只显示第一条即可。
 - P1 的终端入口本期不渲染；若 owner 介意「看不到路线图」，等 P1 spec 再加，不在 P0 放灰按钮。
+- **v1.1 折叠态 vs `<768` 抽屉**：两者互斥；抽屉态（现状 `nav-open` + `.scrim`）下不出现折叠按钮，也不保留 `collapsed` 类（避免 `width:56` 与抽屉 `width:260` 打架）。
+- **v1.1 默认项目未建**：B/S 新用户首次打开时 `GET /api/sessions` 返回 `[]`、侧栏只有空态——这是正常，不要为「看起来有数据」去调 `/api/projects`。
+- **v1.1 `lastProjectId` 可能失效**：项目被删后 `localStorage['murre.lastProjectId']` 仍指向旧 id → 必须用 `projects` 清单校验，失效则忽略并改选第一项/默认项目。
+- **v1.1 折叠态可发现性**：折叠后 `≡ 会话` 点击只展开侧栏不跳路由（用户原意是「继续看会话列表」）；若 owner 反馈「折叠态不知道点哪」，再考虑加 hover 浮层会话列表（P1），本轮不做。
 
 ---
 
@@ -518,3 +680,4 @@ tab 内容：
 |---|---|---|
 | 2026-12-29 | v1.0 | 首版（原 docs/42，随 docs 基线重整迁入 `docs/design/04_ui_ux_design.md`）：IA/9 路由、5 页面布局与组件属性表、三态矩阵、断点 1199/767、走查判据 V1–V10、Forge 落点表、交接注意点 H1–H8 |
 | 2026-12-29 | v1.0.1 | 按 `docs/conventions.md` 对齐：frontmatter 引用改仓库根相对路径；补变更记录节 |
+| 2026-12-29 | v1.1 | 布局与交互调整（owner 5 条，方案 `docs/_inbox/2026-12-29_布局交互调整_方案.md` R1–R5 / Q1–Q5 按推荐）：§0 两形态视图；§1 shell 三图（形态 1 / B/S / 折叠 56px）；§1.1 新增 D-7–D-11；§1.2 侧栏两态 + 会话面板合并头行 + 全局 `+ 新会话`；§1.4 B/S 路由与旧路径重定向；§2.2 单列删轨迹、两形态差异表、「存为文档」仅形态 1；§2.3/2.4/2.6 标注仅形态 1；§3.1b 文件级 delta；§3.2 Sidebar / ChatPage 属性表；§3.3 CSS 增删；§4.2 56px 折叠与单列；§5 状态矩阵补 B/S 行；§6 F1–F9；§7 判据拆 7.1（V1–V10b）/ 7.2（W1–W10），V7 轨迹卡作废、V1 `select` 计数按形态拆；§8 H7 修订 + H9–H13；§9 补 4 条 v1.1 风险 |

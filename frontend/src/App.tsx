@@ -1,16 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  NavLink,
-  Navigate,
-  Route,
-  Routes,
-  useMatch,
-  useNavigate,
-} from 'react-router-dom';
+import { Navigate, Route, Routes, useMatch, useNavigate, useParams } from 'react-router-dom';
 import * as api from './api';
 import * as identity from './identity';
 import { Field, Modal, Notice } from './components/ui';
-import { FolderIcon, LogoMark, SettingsIcon, SwitchIcon, TrashIcon } from './components/icons';
+import Sidebar from './components/Sidebar';
 import ProjectLayout from './components/ProjectLayout';
 import ChatPage from './pages/ChatPage';
 import DocsPage from './pages/DocsPage';
@@ -18,8 +11,12 @@ import FilesPage from './pages/FilesPage';
 import NotFoundPage from './pages/NotFoundPage';
 import ProjectsPage from './pages/ProjectsPage';
 import SettingsPage from './pages/SettingsPage';
-import { relTime } from './format';
+import { useMediaQuery } from './useMediaQuery';
+import { confirmLeave } from './leaveGuard';
 import type { Health, ProjectItem, SessionSummary } from './types';
+
+const COLLAPSE_KEY = 'murre.sidebarCollapsed';
+const LAST_PROJECT_KEY = 'murre.lastProjectId';
 
 function SwitchUserModal({ currentUid, onClose }: { currentUid: string | null; onClose: () => void }) {
   const [value, setValue] = useState('');
@@ -41,7 +38,7 @@ function SwitchUserModal({ currentUid, onClose }: { currentUid: string | null; o
             disabled={!uid}
             onClick={() => uid && window.open(`/?uid=${uid}`, '_blank', 'noopener')}
           >
-            <SwitchIcon /> 在新标签页打开
+            在新标签页打开
           </button>
         </>
       }
@@ -62,11 +59,24 @@ function SwitchUserModal({ currentUid, onClose }: { currentUid: string | null; o
   );
 }
 
-/** Murre 工作台壳（docs/design/04_ui_ux_design.md §1）：侧栏 = 身份 + 项目 + 会话；主区 = 项目页 + 设置 + 横幅 */
+/** B/S 下旧路径 /projects/:pid/chat/:sid → /chat/:sid（保留会话） */
+function RedirectChatWithSid() {
+  const { sid } = useParams();
+  return <Navigate to={sid ? `/chat/${sid}` : '/chat'} replace />;
+}
+
+/**
+ * 工作台壳（docs/design/04_ui_ux_design.md §1）：
+ * 形态 1（auth.mode=local）看得到项目 / 文档 / 文件；B/S（gateway）只有会话与设置。
+ * isBS 只在这里算一次，经 props 下传（04 §8 H9）。
+ */
 export default function App() {
   const navigate = useNavigate();
-  const pid = useMatch('/projects/:pid/*')?.params.pid ?? null;
-  const activeSid = useMatch('/projects/:pid/chat/:sid')?.params.sid ?? null;
+  const pidFromUrl = useMatch('/projects/:pid/*')?.params.pid ?? null;
+  // 两个 useMatch 都无条件调用：写在同一行里用 ?? 短路会让 hook 数量随路由变化（React 会炸）
+  const projectChatMatch = useMatch('/projects/:pid/chat/:sid');
+  const bsChatMatch = useMatch('/chat/:sid');
+  const activeSid = projectChatMatch?.params.sid ?? bsChatMatch?.params.sid ?? null;
 
   const [health, setHealth] = useState<Health | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
@@ -84,8 +94,14 @@ export default function App() {
   const [sideError, setSideError] = useState<string | null>(null);
   const [creatingSession, setCreatingSession] = useState(false);
   const [deletingSession, setDeletingSession] = useState<SessionSummary | null>(null);
+  const [lastProjectId, setLastProjectId] = useState<string | null>(() =>
+    localStorage.getItem(LAST_PROJECT_KEY),
+  );
+
   const [switchOpen, setSwitchOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSE_KEY) === '1');
+  const narrow = useMediaQuery('(max-width: 767px)');
 
   const loadHealth = useCallback(async () => {
     try {
@@ -115,7 +131,9 @@ export default function App() {
   );
 
   const authMode = health?.auth?.mode;
-  /** 无 uid / 非法 uid / 身份模式未知时不发带身份的业务请求（docs/design/04_ui_ux_design.md §5） */
+  /** 形态 1 = local；B/S = gateway（04 D-7）。health 未到时按形态 1 渲染，拿到后按分支收敛路由。 */
+  const isBS = authMode === 'gateway';
+  /** 无 uid / 非法 uid / 身份模式未知时不发带身份的业务请求（04 §5） */
   const canRequest = !uidIssue && Boolean(authMode) && (authMode === 'local' || Boolean(uid));
 
   const loadProjects = useCallback(async () => {
@@ -131,52 +149,88 @@ export default function App() {
     }
   }, []);
 
+  // B/S 不拉项目清单（04 §8 H13 不预建默认项目）
   useEffect(() => {
-    if (!canRequest) {
+    if (!canRequest || isBS) {
       setProjects([]);
       return;
     }
     void loadProjects();
-  }, [canRequest, loadProjects]);
+  }, [canRequest, isBS, loadProjects]);
 
-  const loadSessions = useCallback(async (projectId: string) => {
+  const sortedProjects = useMemo(
+    () => [...projects].sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')),
+    [projects],
+  );
+
+  // lastProjectId 失效就丢弃（04 §8 H11-②）
+  useEffect(() => {
+    if (projectsLoading || projectsError || !lastProjectId) return;
+    if (!projects.some((p) => p.id === lastProjectId)) {
+      localStorage.removeItem(LAST_PROJECT_KEY);
+      setLastProjectId(null);
+    }
+  }, [projects, projectsLoading, projectsError, lastProjectId]);
+
+  useEffect(() => {
+    if (!pidFromUrl) return;
+    localStorage.setItem(LAST_PROJECT_KEY, pidFromUrl);
+    setLastProjectId(pidFromUrl);
+  }, [pidFromUrl]);
+
+  /** 侧栏下拉与「+ 新会话」共用的当前项目：URL → 上次选中（仍在清单内）→ 第一项 */
+  const effectivePid = isBS
+    ? null
+    : pidFromUrl ??
+      (lastProjectId && sortedProjects.some((p) => p.id === lastProjectId) ? lastProjectId : null) ??
+      sortedProjects[0]?.id ??
+      null;
+
+  const sessionsProjectId = isBS ? null : effectivePid;
+
+  const loadSessions = useCallback(async () => {
+    if (!canRequest) return;
     setSessionsLoading(true);
     try {
-      const res = await api.listSessions(projectId);
+      const res = await api.listSessions(sessionsProjectId);
       setSessions(res.items ?? []);
     } catch {
       setSessions([]);
     } finally {
       setSessionsLoading(false);
     }
-  }, []);
-
-  const reloadSessions = useCallback(async () => {
-    if (pid && canRequest) await loadSessions(pid);
-  }, [pid, canRequest, loadSessions]);
+  }, [canRequest, sessionsProjectId]);
 
   useEffect(() => {
-    if (!pid || !canRequest) {
-      setSessions([]);
-      return;
-    }
-    void loadSessions(pid);
-  }, [pid, canRequest, loadSessions]);
+    void loadSessions();
+  }, [loadSessions]);
 
-  const sortedProjects = useMemo(
-    () => [...projects].sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')),
-    [projects],
-  );
-  const currentProject = sortedProjects.find((p) => p.id === pid) ?? null;
+  const toggleCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      localStorage.setItem(COLLAPSE_KEY, next ? '1' : '0');
+      return next;
+    });
+  };
+
+  const openSession = (sid: string) => {
+    if (isBS) navigate(`/chat/${sid}`);
+    else if (effectivePid) navigate(`/projects/${effectivePid}/chat/${sid}`);
+  };
 
   const newSession = async () => {
-    if (!pid || creatingSession) return;
+    if (creatingSession || !canRequest) return;
+    // 先走当前页未保存确认，取消则不发请求（04 §8 H11-①）
+    if (!confirmLeave()) return;
     setCreatingSession(true);
     setSideError(null);
     try {
-      const created = await api.createSession({ projectId: pid });
-      await reloadSessions();
-      navigate(`/projects/${pid}/chat/${created.sessionId}`);
+      const target = isBS ? null : effectivePid;
+      const created = await api.createSession(target ? { projectId: target } : {});
+      await loadSessions();
+      const targetPid = created.projectId ?? target;
+      if (isBS || !targetPid) navigate(`/chat/${created.sessionId}`);
+      else navigate(`/projects/${targetPid}/chat/${created.sessionId}`);
     } catch (e) {
       setSideError((e as Error).message);
     } finally {
@@ -186,19 +240,22 @@ export default function App() {
 
   const removeSession = async () => {
     if (!deletingSession) return;
+    const sid = deletingSession.sessionId;
     try {
-      await api.deleteSession(deletingSession.sessionId);
-      const sid = deletingSession.sessionId;
+      await api.deleteSession(sid);
       setDeletingSession(null);
-      await reloadSessions();
-      if (activeSid === sid && pid) navigate(`/projects/${pid}/chat`, { replace: true });
+      await loadSessions();
+      if (activeSid === sid) {
+        if (isBS) navigate('/chat', { replace: true });
+        else if (effectivePid) navigate(`/projects/${effectivePid}/chat`, { replace: true });
+      }
     } catch (e) {
       setDeletingSession(null);
       setSideError((e as Error).message);
     }
   };
 
-  // 横幅只显示第一条（docs/design/04_ui_ux_design.md §1.3）
+  // 横幅只显示第一条（04 §1.3）
   const banner = uidIssue
     ? {
         tone: 'error' as const,
@@ -227,168 +284,47 @@ export default function App() {
               }
             : null;
 
+  const topbarTitle = isBS ? 'Murre' : (sortedProjects.find((p) => p.id === effectivePid)?.name ?? 'Murre');
+
   return (
     <div className={`app ${navOpen ? 'nav-open' : ''}`}>
       <div className="scrim" onClick={() => setNavOpen(false)} />
 
-      <aside className="sidebar">
-        <button
-          type="button"
-          className="brand"
-          onClick={() => {
-            setNavOpen(false);
-            navigate('/projects');
-          }}
-        >
-          <span className="brand-logo">
-            <LogoMark />
-          </span>
-          <span className="brand-text">
-            <span className="brand-title">Murre</span>
-            <span className="brand-sub">智能体工作台</span>
-          </span>
-        </button>
-
-        <div className="sidebar-identity">
-          <span className="uid-avatar">{(uid ?? '?').slice(0, 1).toUpperCase()}</span>
-          <div className="uid-meta">
-            {authMode === 'local' ? (
-              <span className="uid-name">本地模式</span>
-            ) : !authMode ? (
-              <span className="uid-name muted">—</span>
-            ) : uid ? (
-              <span className="uid-name ellipsis" title={`当前用户：${uid}`}>
-                当前用户：{uid}
-              </span>
-            ) : (
-              <span className="uid-name uid-missing">未带身份</span>
-            )}
-          </div>
-          {authMode === 'local' ? null : (
-            <button
-              type="button"
-              className="icon-btn"
-              title="切换用户"
-              onClick={() => setSwitchOpen(true)}
-            >
-              <SwitchIcon />
-            </button>
-          )}
-        </div>
-
-        <div className="app-picker">
-          <label className="app-picker-label" htmlFor="project-select">
-            当前项目
-          </label>
-          <select
-            id="project-select"
-            className="app-picker-select"
-            value={pid ?? ''}
-            disabled={projectsLoading || !canRequest}
-            onChange={(e) => {
-              const next = e.target.value;
-              setNavOpen(false);
-              navigate(next ? `/projects/${next}/chat` : '/projects');
-            }}
-          >
-            <option value="">全部项目</option>
-            {sortedProjects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-          {projectsError ? (
-            <button type="button" className="btn btn-ghost tiny" onClick={() => void loadProjects()}>
-              项目清单加载失败 · 重试
-            </button>
-          ) : null}
-        </div>
-
-        <div className="sidebar-sessions">
-          <div className="sidebar-sessions-head">
-            <span>会话</span>
-            <button
-              type="button"
-              className="btn btn-ghost tiny"
-              disabled={!pid || creatingSession}
-              onClick={() => void newSession()}
-            >
-              + 新会话
-            </button>
-          </div>
-          <div className="sidebar-session-list">
-            {!pid ? (
-              <div className="muted small pad">选择一个项目后查看会话</div>
-            ) : sessionsLoading ? (
-              <div className="muted small pad">加载中…</div>
-            ) : sessions.length === 0 ? (
-              <div className="muted small pad">还没有会话</div>
-            ) : (
-              sessions.map((s) => (
-                <div
-                  key={s.sessionId}
-                  className={`session-item ${activeSid === s.sessionId ? 'active' : ''}`}
-                >
-                  <button
-                    type="button"
-                    className="session-open"
-                    onClick={() => {
-                      setNavOpen(false);
-                      navigate(`/projects/${pid}/chat/${s.sessionId}`);
-                    }}
-                  >
-                    <span className="session-title ellipsis" title={s.title || '未命名会话'}>
-                      {s.title || '未命名会话'}
-                    </span>
-                    <span className="session-meta muted small">
-                      {relTime(s.updatedAt ?? s.createdAt)}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="session-del"
-                    title="删除会话"
-                    aria-label={`删除会话 ${s.title || s.sessionId}`}
-                    onClick={() => setDeletingSession(s)}
-                  >
-                    <TrashIcon />
-                  </button>
-                </div>
-              ))
-            )}
-            {sideError ? <div className="bubble-error small pad">{sideError}</div> : null}
-          </div>
-        </div>
-
-        <nav className="nav sidebar-nav">
-          <NavLink
-            to="/projects"
-            className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}
-          >
-            <span className="nav-ico">
-              <FolderIcon />
-            </span>
-            <span>项目</span>
-          </NavLink>
-          <NavLink
-            to="/settings"
-            className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}
-          >
-            <span className="nav-ico">
-              <SettingsIcon />
-            </span>
-            <span>设置</span>
-          </NavLink>
-        </nav>
-      </aside>
+      <Sidebar
+        isBS={isBS}
+        collapsed={collapsed && !narrow}
+        onToggleCollapsed={toggleCollapsed}
+        uid={uid}
+        localMode={authMode === 'local'}
+        mobileDrawer={narrow}
+        onCloseNav={() => setNavOpen(false)}
+        projects={sortedProjects}
+        projectsLoading={projectsLoading}
+        projectsError={projectsError}
+        onReloadProjects={() => void loadProjects()}
+        pid={effectivePid}
+        onSelectProject={(next) => {
+          setNavOpen(false);
+          navigate(`/projects/${next}/chat`);
+        }}
+        sessions={sessions}
+        sessionsLoading={sessionsLoading}
+        activeSid={activeSid}
+        creatingSession={creatingSession}
+        canCreateSession={canRequest}
+        newSessionError={sideError}
+        onNewSession={() => void newSession()}
+        onOpenSession={openSession}
+        onDeleteSession={(sid) => setDeletingSession(sessions.find((s) => s.sessionId === sid) ?? null)}
+        onSwitchUser={() => setSwitchOpen(true)}
+      />
 
       <div className="main-col">
         <div className="topbar">
           <button type="button" className="icon-btn" aria-label="展开侧栏" onClick={() => setNavOpen(true)}>
             ≡
           </button>
-          <span className="ellipsis">{currentProject?.name ?? 'Murre'}</span>
+          <span className="ellipsis">{topbarTitle}</span>
           <span className="uid-avatar">{authMode === 'local' ? 'L' : (uid ?? '?').slice(0, 1).toUpperCase()}</span>
         </div>
 
@@ -405,40 +341,55 @@ export default function App() {
             </div>
           ) : null}
 
-          <Routes>
-            <Route path="/" element={<Navigate to="/projects" replace />} />
-            <Route
-              path="/projects"
-              element={
-                <ProjectsPage
-                  projects={projects}
-                  loading={projectsLoading}
-                  error={projectsError}
-                  canRequest={canRequest}
-                  reload={() => void loadProjects()}
+          {isBS ? (
+            <Routes>
+              <Route path="/" element={<Navigate to="/chat" replace />} />
+              <Route
+                path="/chat"
+                element={<ChatPage isBS canRequest={canRequest} onSessionsChanged={loadSessions} />}
+              />
+              <Route
+                path="/chat/:sid"
+                element={<ChatPage isBS canRequest={canRequest} onSessionsChanged={loadSessions} />}
+              />
+              <Route path="/settings" element={<SettingsPage health={health} uid={uid} />} />
+              <Route path="/projects/:pid/chat/:sid" element={<RedirectChatWithSid />} />
+              <Route path="/projects/*" element={<Navigate to="/chat" replace />} />
+              <Route path="*" element={<NotFoundPage isBS />} />
+            </Routes>
+          ) : (
+            <Routes>
+              <Route path="/" element={<Navigate to="/projects" replace />} />
+              <Route
+                path="/projects"
+                element={
+                  <ProjectsPage
+                    projects={projects}
+                    loading={projectsLoading}
+                    error={projectsError}
+                    canRequest={canRequest}
+                    reload={() => void loadProjects()}
+                  />
+                }
+              />
+              <Route path="/projects/:pid" element={<ProjectLayout canRequest={canRequest} />}>
+                <Route index element={<Navigate to="chat" replace />} />
+                <Route
+                  path="chat"
+                  element={<ChatPage isBS={false} canRequest={canRequest} onSessionsChanged={loadSessions} />}
                 />
-              }
-            />
-            <Route
-              path="/projects/:pid"
-              element={
-                <ProjectLayout
-                  sessions={sessions}
-                  reloadSessions={reloadSessions}
-                  canRequest={canRequest}
+                <Route
+                  path="chat/:sid"
+                  element={<ChatPage isBS={false} canRequest={canRequest} onSessionsChanged={loadSessions} />}
                 />
-              }
-            >
-              <Route index element={<Navigate to="chat" replace />} />
-              <Route path="chat" element={<ChatPage />} />
-              <Route path="chat/:sid" element={<ChatPage />} />
-              <Route path="docs" element={<DocsPage />} />
-              <Route path="docs/:did" element={<DocsPage />} />
-              <Route path="files" element={<FilesPage />} />
-            </Route>
-            <Route path="/settings" element={<SettingsPage health={health} uid={uid} />} />
-            <Route path="*" element={<NotFoundPage />} />
-          </Routes>
+                <Route path="docs" element={<DocsPage />} />
+                <Route path="docs/:did" element={<DocsPage />} />
+                <Route path="files" element={<FilesPage />} />
+              </Route>
+              <Route path="/settings" element={<SettingsPage health={health} uid={uid} />} />
+              <Route path="*" element={<NotFoundPage isBS={false} />} />
+            </Routes>
+          )}
         </main>
       </div>
 
