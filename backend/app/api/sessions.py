@@ -1,9 +1,12 @@
-"""会话端点：创建 / 列表 / 详情（含工具与模型调用记录）/ 重置 / 删除。"""
+"""会话端点：创建 / 列表 / 详情（含工具与模型调用记录）/ 重置 / 删除。
+
+会话必须归属项目（docs/01_product_framework §3.7）：`POST /api/sessions {projectId}`；不传 projectId 落用户默认项目。
+"""
 from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
 
 from ..errors import ApiError
@@ -18,22 +21,35 @@ Uid = Annotated[str, Depends(current_user)]
 
 @router.post("/sessions", status_code=201)
 async def create_session(payload: SessionCreateRequest, request: Request, uid: Uid) -> JSONResponse:
+    project = None
+    if payload.projectId:
+        project = await request.app.state.projects.get(uid, payload.projectId)  # 404 PROJECT_NOT_FOUND
     session = await request.app.state.registry.create(
         title=payload.title,
         client_id=payload.clientId,
         user_id=uid,
-        app_id=payload.appId or request.app.state.settings.default_app_id,
+        project=project,
     )
     return JSONResponse(status_code=201, content=session.to_public(detail=True))
 
 
 @router.get("/sessions")
-async def list_sessions(request: Request, uid: Uid) -> dict[str, Any]:
+async def list_sessions(
+    request: Request,
+    uid: Uid,
+    projectId: Annotated[str | None, Query()] = None,
+) -> dict[str, Any]:
     registry = request.app.state.registry
     db = request.app.state.db
+    if projectId:
+        # 归属先校验：别人的项目 id 直接 404（docs/01_product_framework A2），不返回空列表假装存在
+        await request.app.state.projects.get(uid, projectId)
     if db is None:
-        return {"items": registry.list_public()}
-    rows = await history.list_sessions(db, uid)
+        items = [s.to_public(detail=True) for s in registry.sessions.values() if s.user_id in (None, uid)]
+        if projectId:
+            items = [i for i in items if i.get("projectId") == projectId]
+        return {"items": items}
+    rows = await history.list_sessions(db, uid, project_id=projectId)
     live = {s.id: s for s in registry.sessions.values()}
     for row in rows:
         session = live.get(row["sessionId"])
@@ -56,7 +72,7 @@ async def get_session(session_id: str, request: Request, uid: Uid) -> dict[str, 
             "sessionId": row["id"],
             "title": row["title"],
             "status": "closed",
-            "appId": row.get("app_id"),
+            "projectId": row.get("project_id"),
             "createdAt": row["created_at"].isoformat(),
             "lastActivityAt": row["updated_at"].isoformat(),
             "messageCount": row["message_count"],
@@ -73,12 +89,13 @@ async def get_detail(session_id: str, request: Request, uid: Uid) -> dict[str, A
         # 归属由 session_detail 的 user_id 过滤保证；不要用内存注册表校验——
         # 进程重启/空闲回收后会话只在库里，内存查不到会误报 404。
         return await history.session_detail(db, uid, session_id)
-    # 单机/无库模式没有历史库：用内存会话兜底，形状与库模式保持一致
+    # 无库模式没有历史库：用内存会话兜底，形状与库模式保持一致
     session = request.app.state.registry.get(session_id, uid)
     return {
         "sessionId": session.id,
         "title": session.title,
-        "appId": session.app_id,
+        "projectId": session.project_id,
+        "instructionsHash": session.instructions_hash,
         "createdAt": session.last_activity_at,
         "updatedAt": session.last_activity_at,
         "messages": [

@@ -1,0 +1,274 @@
+"""项目 / 文档 / 文件（docs/01_product_framework §3.7、§4 P0 A2/A4/A5）：隔离、路径校验、文档读写、canWrite。"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.main import create_app
+from app.services.mcp import McpService
+
+FAKE_PROBE: dict[str, Any] = {"servers": [], "errors": [], "note": "fake"}
+
+ALICE = {"X-User-Id": "alice"}
+BOB = {"X-User-Id": "bob"}
+WRITER = "writer"
+
+
+@pytest.fixture()
+def gw(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """gateway 形态：两个用户 + 一个写权限用户（canWrite 用）。"""
+
+    async def fake_run_mcp_list(self: McpService, agent_dir: Path) -> dict[str, Any]:
+        return json.loads(json.dumps(FAKE_PROBE))
+
+    monkeypatch.setattr(McpService, "_run_mcp_list", fake_run_mcp_list)
+    cfg = Settings(
+        runtime_dir=tmp_path / "runtime",
+        driver="mock",
+        pi_bin=str(tmp_path / "no-such-pi"),
+        model_base_url="",
+        auth_mode="gateway",
+        write_user_ids=(WRITER,),
+    )
+    cfg.ensure_dirs()
+    with TestClient(create_app(cfg), client=("127.0.0.1", 50000)) as c:
+        yield c, cfg
+
+
+def _project(client: TestClient, headers: dict[str, str], name: str = "项目") -> dict[str, Any]:
+    resp = client.post("/api/projects", json={"name": name, "description": "说明"}, headers=headers)
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+# ---------------------------------------------------------------- 项目 CRUD
+def test_project_crud_and_agmsg(gw) -> None:
+    c, cfg = gw
+    project = _project(c, ALICE, "报销制度")
+    assert project["name"] == "报销制度"
+    assert project["description"] == "说明"
+    assert project["createdAt"] and project["updatedAt"]
+
+    pid = project["id"]
+    root = cfg.runtime_dir / "users" / "alice" / "projects" / pid
+    assert (root / "AGENTS.md").is_file()
+    assert (root / "docs").is_dir()
+    assert "报销制度" in (root / "AGENTS.md").read_text(encoding="utf-8")
+
+    listed = c.get("/api/projects", headers=ALICE).json()["items"]
+    assert [p["id"] for p in listed] == [pid]
+    assert c.get(f"/api/projects/{pid}", headers=ALICE).json()["name"] == "报销制度"
+
+    # 改说明 → AGENTS.md 跟着重写
+    patched = c.patch(f"/api/projects/{pid}", json={"description": "新说明"}, headers=ALICE)
+    assert patched.status_code == 200
+    assert "新说明" in (root / "AGENTS.md").read_text(encoding="utf-8")
+    assert patched.json()["name"] == "报销制度"
+
+    assert c.delete(f"/api/projects/{pid}", headers=ALICE).status_code == 204
+    assert c.get(f"/api/projects/{pid}", headers=ALICE).status_code == 404
+    assert not root.exists()
+
+
+def test_project_name_validation(gw) -> None:
+    c, _ = gw
+    assert c.post("/api/projects", json={"name": "   "}, headers=ALICE).status_code == 400
+    assert c.post("/api/projects", json={"name": "x" * 61}, headers=ALICE).status_code == 400
+
+
+# ---------------------------------------------------------------- 隔离
+def test_project_isolation_between_users(gw) -> None:
+    """A2：bob 用 alice 的 pid/sid 直调接口 → 404（不是空列表、不是 403）。"""
+    c, _ = gw
+    pid = _project(c, ALICE)["id"]
+    sid = c.post("/api/sessions", json={"projectId": pid}, headers=ALICE).json()["sessionId"]
+
+    for path in (f"/api/projects/{pid}", f"/api/projects/{pid}/files", f"/api/projects/{pid}/docs"):
+        resp = c.get(path, headers=BOB)
+        assert resp.status_code == 404, f"{path} 应 404，实际 {resp.status_code}"
+        assert resp.json()["error"]["code"] == "PROJECT_NOT_FOUND"
+    assert c.get(f"/api/projects/{pid}/file?path=AGENTS.md", headers=BOB).status_code == 404
+    assert c.patch(f"/api/projects/{pid}", json={"name": "改"}, headers=BOB).status_code == 404
+    assert c.delete(f"/api/projects/{pid}", headers=BOB).status_code == 404
+    assert c.post("/api/sessions", json={"projectId": pid}, headers=BOB).status_code == 404
+    assert c.get(f"/api/sessions?projectId={pid}", headers=BOB).status_code == 404
+
+    # 会话本身也跨用户 404
+    assert c.get(f"/api/sessions/{sid}", headers=BOB).status_code == 404
+    assert c.get(f"/api/sessions/{sid}/detail", headers=BOB).status_code == 404
+    assert c.get("/api/projects", headers=BOB).json()["items"] == []
+
+
+def test_sessions_filtered_by_project(gw) -> None:
+    c, _ = gw
+    p1 = _project(c, ALICE, "p1")["id"]
+    p2 = _project(c, ALICE, "p2")["id"]
+    s1 = c.post("/api/sessions", json={"projectId": p1}, headers=ALICE).json()["sessionId"]
+    s2 = c.post("/api/sessions", json={"projectId": p2}, headers=ALICE).json()["sessionId"]
+
+    items = c.get(f"/api/sessions?projectId={p1}", headers=ALICE).json()["items"]
+    assert [i["sessionId"] for i in items] == [s1]
+    assert all(i["projectId"] == p1 for i in items)
+    assert [i["sessionId"] for i in c.get(f"/api/sessions?projectId={p2}", headers=ALICE).json()["items"]] == [s2]
+
+
+def test_session_without_project_falls_back_to_default(gw) -> None:
+    """不传 projectId 的老调用 → 默认项目「未归类」（docs/01_product_framework §3.8）。"""
+    c, cfg = gw
+    created = c.post("/api/sessions", json={}, headers=ALICE)
+    assert created.status_code == 201, created.text
+    pid = created.json()["projectId"]
+    assert pid.startswith("p_")
+    projects = c.get("/api/projects", headers=ALICE).json()["items"]
+    assert any(p["id"] == pid and p["name"] == "未归类" for p in projects)
+    # 第二次仍落同一个默认项目（不重复建）
+    again = c.post("/api/sessions", json={}, headers=ALICE).json()
+    assert again["projectId"] == pid
+
+
+def test_delete_project_removes_sessions(gw) -> None:
+    c, _ = gw
+    pid = _project(c, ALICE)["id"]
+    sid = c.post("/api/sessions", json={"projectId": pid}, headers=ALICE).json()["sessionId"]
+    assert c.delete(f"/api/projects/{pid}", headers=ALICE).status_code == 204
+    assert c.get(f"/api/sessions/{sid}", headers=ALICE).status_code == 404
+
+
+# ---------------------------------------------------------------- 路径校验
+def test_file_path_traversal_rejected(gw) -> None:
+    """A5：`../`、绝对路径 → 400 PATH_INVALID；正常文件树只含本项目。"""
+    c, _ = gw
+    pid = _project(c, ALICE)["id"]
+    for bad in ("../etc/passwd", "docs/../../secret.md", "/etc/passwd", "C:\\windows\\x.md"):
+        resp = c.get(f"/api/projects/{pid}/file", params={"path": bad}, headers=ALICE)
+        assert resp.status_code == 400, f"{bad} 应 400，实际 {resp.status_code} {resp.text[:120]}"
+        assert resp.json()["error"]["code"] == "PATH_INVALID"
+    # 写接口同样拦
+    resp = c.put(f"/api/projects/{pid}/file", params={"path": "../evil.md"}, json={"content": "x"}, headers=ALICE)
+    assert resp.status_code == 400
+
+
+def test_file_symlink_escape_403(gw) -> None:
+    """解析后越界（符号链接）→ 403 PATH_FORBIDDEN。"""
+    c, cfg = gw
+    pid = _project(c, ALICE)["id"]
+    root = cfg.runtime_dir / "users" / "alice" / "projects" / pid
+    outside = cfg.runtime_dir / "outside-secret.md"
+    outside.write_text("secret\n", encoding="utf-8")
+    (root / "link.md").symlink_to(outside)
+    resp = c.get(f"/api/projects/{pid}/file", params={"path": "link.md"}, headers=ALICE)
+    assert resp.status_code == 403, resp.text
+    assert resp.json()["error"]["code"] == "PATH_FORBIDDEN"
+
+
+# ---------------------------------------------------------------- 文件
+def test_file_tree_and_read(gw) -> None:
+    c, cfg = gw
+    pid = _project(c, ALICE)["id"]
+    root = cfg.runtime_dir / "users" / "alice" / "projects" / pid
+    (root / "docs" / "a.md").write_text("# A\n", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "main.py").write_text("print(1)\n", encoding="utf-8")
+    (root / ".hidden").write_text("x\n", encoding="utf-8")
+
+    tree = c.get(f"/api/projects/{pid}/files", headers=ALICE).json()["items"]
+    names = {n["name"] for n in tree}
+    assert ".hidden" not in names
+    docs = next(n for n in tree if n["name"] == "docs")
+    assert docs["kind"] == "dir" and docs["path"] == "docs"
+    assert [ch["name"] for ch in docs["children"]] == ["a.md"]
+    assert {"AGENTS.md", "src"} <= names
+
+    md = c.get(f"/api/projects/{pid}/file", params={"path": "docs/a.md"}, headers=ALICE).json()
+    assert md == {"path": "docs/a.md", "name": "a.md", "size": 4, "isText": True, "content": "# A\n"}
+
+    py = c.get(f"/api/projects/{pid}/file", params={"path": "src/main.py"}, headers=ALICE).json()
+    assert py["isText"] is True and py["content"] == "print(1)\n"
+
+    assert c.get(f"/api/projects/{pid}/file", params={"path": "nope.md"}, headers=ALICE).status_code == 404
+
+
+def test_file_write_only_md(gw) -> None:
+    c, cfg = gw
+    pid = _project(c, ALICE)["id"]
+    root = cfg.runtime_dir / "users" / "alice" / "projects" / pid
+    (root / "docs" / "a.md").write_text("old\n", encoding="utf-8")
+    ok = c.put(f"/api/projects/{pid}/file", params={"path": "docs/a.md"}, json={"content": "new\n"}, headers=ALICE)
+    assert ok.status_code == 200 and ok.json()["size"] == 4
+    assert (root / "docs" / "a.md").read_text(encoding="utf-8") == "new\n"
+
+    (root / "src.py").write_text("x\n", encoding="utf-8")
+    denied = c.put(f"/api/projects/{pid}/file", params={"path": "src.py"}, json={"content": "y"}, headers=ALICE)
+    assert denied.status_code == 403
+    assert denied.json()["error"]["code"] == "FILE_NOT_WRITABLE"
+
+
+# ---------------------------------------------------------------- 文档
+def test_docs_crud(gw) -> None:
+    c, cfg = gw
+    pid = _project(c, ALICE)["id"]
+    created = c.post(f"/api/projects/{pid}/docs", json={"name": "方案", "content": "# 初稿\n"}, headers=ALICE)
+    assert created.status_code == 201, created.text
+    assert created.json() == {"name": "方案.md"}  # 自动补 .md
+
+    docs = c.get(f"/api/projects/{pid}/docs", headers=ALICE).json()["items"]
+    assert docs == [{"name": "方案.md"}]
+    read = c.get(f"/api/projects/{pid}/docs/方案.md", headers=ALICE)
+    assert read.status_code == 200 and read.json()["content"] == "# 初稿\n"
+
+    put = c.put(f"/api/projects/{pid}/docs/方案.md", json={"content": "# 二稿\n"}, headers=ALICE)
+    assert put.status_code == 200
+    assert c.get(f"/api/projects/{pid}/docs/方案.md", headers=ALICE).json()["content"] == "# 二稿\n"
+    # 落盘路径（A4）
+    root = cfg.runtime_dir / "users" / "alice" / "projects" / pid
+    assert (root / "docs" / "方案.md").read_text(encoding="utf-8") == "# 二稿\n"
+
+    assert c.delete(f"/api/projects/{pid}/docs/方案.md", headers=ALICE).status_code == 204
+    assert c.get(f"/api/projects/{pid}/docs/方案.md", headers=ALICE).status_code == 404
+    assert c.get(f"/api/projects/{pid}/docs", headers=ALICE).json()["items"] == []
+
+
+def test_docs_name_validation(gw) -> None:
+    c, _ = gw
+    pid = _project(c, ALICE)["id"]
+    assert c.post(f"/api/projects/{pid}/docs", json={"name": "方案"}, headers=ALICE).status_code == 201
+    # 重名 → 409
+    dup = c.post(f"/api/projects/{pid}/docs", json={"name": "方案.md"}, headers=ALICE)
+    assert dup.status_code == 409 and dup.json()["error"]["code"] == "DOC_EXISTS"
+    for bad in ("../evil", "a/b", ".hidden", ""):
+        resp = c.post(f"/api/projects/{pid}/docs", json={"name": bad}, headers=ALICE)
+        assert resp.status_code == 400, f"{bad!r} 应 400，实际 {resp.status_code}"
+        assert resp.json()["error"]["code"] == "DOC_NAME_INVALID"
+    assert c.get(f"/api/projects/{pid}/docs/nope.md", headers=ALICE).status_code == 404
+
+
+# ---------------------------------------------------------------- canWrite
+def test_health_can_write(gw) -> None:
+    c, _ = gw
+    assert c.get("/api/health", headers=ALICE).json()["auth"]["canWrite"] is False
+    assert c.get("/api/health", headers={**ALICE, "X-User-Id": WRITER}).json()["auth"]["canWrite"] is True
+
+
+def test_health_identity_optional_in_gateway(gw) -> None:
+    """health 是存活探针：不带身份 200 + canWrite=false（带了才按 uid 判写权限）。"""
+    c, _ = gw
+    resp = c.get("/api/health")
+    assert resp.status_code == 200
+    assert resp.json()["auth"]["canWrite"] is False
+
+
+# ---------------------------------------------------------------- 文档与文件跨用户
+def test_docs_isolated_between_users(gw) -> None:
+    c, _ = gw
+    pid = _project(c, ALICE)["id"]
+    c.post(f"/api/projects/{pid}/docs", json={"name": "私密", "content": "x"}, headers=ALICE)
+    assert c.get(f"/api/projects/{pid}/docs/私密.md", headers=BOB).status_code == 404
+    assert c.put(
+        f"/api/projects/{pid}/docs/私密.md", json={"content": "y"}, headers=BOB
+    ).status_code == 404
+    assert c.delete(f"/api/projects/{pid}/docs/私密.md", headers=BOB).status_code == 404

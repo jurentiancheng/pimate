@@ -3,13 +3,14 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Pi 智能体基座 Demo 前端（对话 / 技能 / MCP 三页）",
+  "description": "Murre 智能体工作台前端（项目 / 会话 / 文档 / 文件；技能与 MCP 在设置页）",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test:identity": "node --experimental-strip-types --test src/identity.test.ts",
+    "test:format": "node --experimental-strip-types --test src/format.test.ts",
     "mock": "node mock/server.mjs"
   },
   "dependencies": {

@@ -1,8 +1,10 @@
-/** 后端 REST + SSE 客户端。契约见 docs/pi-integration-spec.md §4 / §5。 */
+/** 后端 REST + SSE 客户端。契约见 docs/03_data_and_api_contract.md §4 / §5。 */
 import { uidHeaders } from './identity';
 import type {
   ApiErrorBody,
-  AppItem,
+  ProjectFileContent,
+  ProjectFileNode,
+  ProjectItem,
   SessionDetail,
   SessionSummary,
   ChatEvent,
@@ -68,12 +70,26 @@ function toApiError(res: Response, text: string): ApiError {
   return new ApiError(`HTTP_${res.status}`, guided, res.status, res.status >= 500);
 }
 
+/**
+ * 全局响应钩子：401/403 要在顶部横幅提示（docs/04_ui_ux_design §1.3-4/5），
+ * 由 app 层订阅，避免每个页面各写一遍。
+ */
+type StatusListener = (status: number) => void;
+let statusListener: StatusListener | null = null;
+
+export function onResponse(fn: StatusListener): () => void {
+  statusListener = fn;
+  return () => {
+    if (statusListener === fn) statusListener = null;
+  };
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${API_PREFIX}${path}`, {
       ...init,
-      // 每次现读 sessionStorage（docs/36 §4.6）：uid 为空不加头，local 形态也照发（后端忽略）
+      // 每次现读 sessionStorage（docs/02_architecture §4.6）：uid 为空不加头，local 形态也照发（后端忽略）
       headers: { 'Content-Type': 'application/json', ...uidHeaders(), ...(init?.headers ?? {}) },
     });
   } catch (e) {
@@ -85,6 +101,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     );
   }
 
+  statusListener?.(res.status);
   const text = await res.text();
   const body = text ? safeJson(text) : null;
 
@@ -92,22 +109,98 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (body ?? {}) as T;
 }
 
-/* ------------------------------- 健康 / 会话 ------------------------------- */
+const enc = encodeURIComponent;
 
-/** 当前用户的会话列表（含历史） */
-export const listSessions = () =>
-  request<{ items: SessionSummary[] }>('/sessions');
+/** 列表接口容错：后端可能返回 { items } 或裸数组（并行开发期两边口径未完全对齐） */
+const itemsOf = <T,>(res: { items?: T[] } | T[] | null | undefined): T[] =>
+  Array.isArray(res) ? res : (res?.items ?? []);
+
+/** 单体接口容错：后端可能返回对象本身或 { item } */
+const unwrap = (res: ProjectItem | { item: ProjectItem }): ProjectItem =>
+  (res as { item?: ProjectItem }).item ?? (res as ProjectItem);
+
+/* ------------------------------- 健康 / 项目 ------------------------------- */
+
+export const getHealth = () => request<Health>('/health');
+
+export const listProjects = () => request<{ items?: ProjectItem[] } | ProjectItem[]>('/projects').then(itemsOf<ProjectItem>);
+
+export const getProject = (pid: string) =>
+  request<ProjectItem | { item: ProjectItem }>(`/projects/${enc(pid)}`).then(unwrap);
+
+export const createProject = (payload: { name: string; description?: string }) =>
+  request<ProjectItem | { item: ProjectItem }>('/projects', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  }).then(unwrap);
+
+export const patchProject = (pid: string, patch: { name?: string; description?: string }) =>
+  request<ProjectItem | { item: ProjectItem }>(`/projects/${enc(pid)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  }).then(unwrap);
+
+export const deleteProject = (pid: string) =>
+  request<{ ok?: boolean }>(`/projects/${enc(pid)}`, { method: 'DELETE' });
+
+/** 文件树打平成 { path, kind, size }：页面按路径分组渲染，兼容嵌套与平铺两种返回 */
+export const listProjectFiles = async (pid: string): Promise<ProjectFileNode[]> => {
+  const res = await request<{ items?: ProjectFileNode[] } | ProjectFileNode[]>(`/projects/${enc(pid)}/files`);
+  const out: ProjectFileNode[] = [];
+  const walk = (nodes: ProjectFileNode[], prefix: string) => {
+    for (const n of nodes) {
+      const path = n.path || (prefix ? `${prefix}/${n.name}` : n.name);
+      out.push({ ...n, path, name: n.name || path.split('/').pop() || path });
+      if (n.children?.length) walk(n.children, path);
+    }
+  };
+  walk(itemsOf<ProjectFileNode>(res), '');
+  return out;
+};
+
+export const readProjectFile = (pid: string, path: string) =>
+  request<ProjectFileContent>(`/projects/${enc(pid)}/file?path=${enc(path)}`);
+
+/* --------------------------------- 文档 --------------------------------- */
+
+export const listDocs = (pid: string) =>
+  request<{ items?: Array<string | { name: string }> } | Array<string | { name: string }>>(
+    `/projects/${enc(pid)}/docs`,
+  ).then((res) => itemsOf<string | { name: string }>(res).map((d) => (typeof d === 'string' ? d : d.name)));
+
+export const readDoc = (pid: string, name: string) =>
+  request<{ name?: string; content?: string }>(`/projects/${enc(pid)}/docs/${enc(name)}`);
+
+export const createDoc = (pid: string, payload: { name: string; content?: string }) =>
+  request<{ ok?: boolean; name?: string }>(`/projects/${enc(pid)}/docs`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+
+export const putDoc = (pid: string, name: string, content: string) =>
+  request<{ ok?: boolean }>(`/projects/${enc(pid)}/docs/${enc(name)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ content }),
+  });
+
+export const deleteDoc = (pid: string, name: string) =>
+  request<{ ok?: boolean }>(`/projects/${enc(pid)}/docs/${enc(name)}`, { method: 'DELETE' });
+
+/* --------------------------------- 会话 --------------------------------- */
+
+/** 当前用户的会话列表（可按项目过滤；侧栏与聊天页共用） */
+export const listSessions = (projectId?: string | null) =>
+  request<{ items: SessionSummary[] }>(
+    projectId ? `/sessions?projectId=${enc(projectId)}` : '/sessions',
+  );
 
 /** 会话详情：消息 + 每轮的调用记录 */
 export const getSessionDetail = (id: string) =>
   request<SessionDetail>(`/sessions/${encodeURIComponent(id)}/detail`);
 
-export const getHealth = () => request<Health>('/health');
-
-/** 业务系统清单（apps/<id>/app.yaml，只读） */
-export const listApps = () => request<{ items: AppItem[] }>('/apps');
-
-export const createSession = (payload: { title?: string; clientId?: string; appId?: string } = {}) =>
+export const createSession = (
+  payload: { projectId: string; title?: string; clientId?: string },
+) =>
   request<SessionInfo>('/sessions', {
     method: 'POST',
     body: JSON.stringify({ clientId: 'web-dev', ...payload }),
@@ -210,6 +303,7 @@ export async function streamChat(
     throw new ApiError('NETWORK_ERROR', `无法连接后端 ${API_PREFIX}：${(e as Error).message}`, 0, true);
   }
 
+  statusListener?.(res.status);
   if (!res.ok) {
     throw toApiError(res, await res.text());
   }

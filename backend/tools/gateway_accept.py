@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""gateway 形态验收 G1–G9（docs/39 §7）：真实 HTTP，自起 sidecar 进程（stdlib，无新依赖）。
+"""gateway 形态验收 G1–G9（docs/07_acceptance_and_testing.md §1）：真实 HTTP，自起 sidecar 进程（stdlib，无新依赖）。
 
 环境：AUTH_MODE=gateway + GATEWAY_HMAC_SECRET + WRITE_USER_IDS=e2e + PI_TRUSTED_NETS=127.0.0.1/32
       + SQLite 临时库 + PI_DRIVER=mock；端口随机（`python -m app.server --port 0` 的 MURRE_READY）。
@@ -69,6 +69,13 @@ def http(
             return resp.status, resp.read()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read()
+
+
+def body_of(raw: bytes) -> dict[str, Any]:
+    try:
+        return json.loads(raw)
+    except (ValueError, TypeError):
+        return {}
 
 
 def code_of(raw: bytes) -> str | None:
@@ -154,7 +161,12 @@ def main(argv: list[str] | None = None) -> int:
         check("G2 GET /api/sessions 仅带头 → 200", st == 200, str(st))
         st, raw = http(base, "POST", "/api/sessions", headers=alice, body={})
         sid_main = json.loads(raw)["sessionId"] if st == 201 else ""
-        check("G2 POST /api/sessions 仅带头 → 201", st == 201, f"{st} {sid_main}")
+        proj = body_of(raw).get("projectId") if st == 201 else None
+        check(
+            "G2 POST /api/sessions 仅带头 → 201（落默认项目）",
+            st == 201 and isinstance(proj, str) and proj.startswith("p_"),
+            f"{st} sid={sid_main} projectId={proj}",
+        )
         conn = sqlite3.connect(work / "app.db")
         row = conn.execute("select user_id from sessions where id = ?", (sid_main,)).fetchone()
         conn.close()
@@ -236,16 +248,16 @@ def main(argv: list[str] | None = None) -> int:
 
         # ---------------------------------------------------------------- G7
         print("[G7] MCP 只读 + 探针（凭据不回显）")
-        st, raw = http(base, "GET", "/openapi/v1/apps/demo/mcp-servers", headers=sign("alice"))
+        st, raw = http(base, "GET", "/openapi/v1/mcp-servers", headers=sign("alice"))
         body = json.loads(raw) if st == 200 else {}
         item = next((i for i in body.get("items", []) if i["name"] == "probe-srv"), None)
-        check("G7 GET mcp-servers 200", st == 200, str(st))
+        check("G7 GET /openapi/v1/mcp-servers 200（实例级）", st == 200, str(st))
         check("G7 字段集恰为 7 个（无 env/headers）",
               item is not None and set(item) == {"name", "transport", "url", "state", "exposure", "tools", "error"},
               str(sorted(item)) if item else "missing")
-        st, raw = http(base, "POST", "/openapi/v1/apps/demo/mcp-servers/probe-srv/probe", headers=sign("alice"))
+        st, raw = http(base, "POST", "/openapi/v1/mcp-servers/probe-srv/probe", headers=sign("alice"))
         check("G7 POST probe 已存在 → 200", st == 200 and json.loads(raw)["item"]["name"] == "probe-srv", str(st))
-        st, raw = http(base, "POST", "/openapi/v1/apps/demo/mcp-servers/nope/probe", headers=sign("alice"))
+        st, raw = http(base, "POST", "/openapi/v1/mcp-servers/nope/probe", headers=sign("alice"))
         check("G7 POST probe 不存在 → 404 MCP_NOT_FOUND", st == 404 and code_of(raw) == "MCP_NOT_FOUND",
               f"{st} {code_of(raw)}")
 

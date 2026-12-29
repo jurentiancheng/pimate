@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P1-4：drop users/tokens 前把老会话的 user_id 留档（docs/36 §4.5）。
+"""P1-4：drop users/tokens 前把老会话的 user_id 留档（docs/02_architecture §4.5）。
 
 新代码首次启动会 `drop table users/tokens`（`backend/app/db.py` `_init_sync`），不可回滚；
 所以先跑本脚本把 `sessions.user_id` 的 distinct 值写成 CSV 存证。只读，不自动跑，不入库产物。

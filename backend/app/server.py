@@ -1,4 +1,4 @@
-"""Sidecar 入口（docs/36 §3.3）：uvicorn + `MURRE_READY {"port":N}` 握手 + stdin EOF 自杀。
+"""Sidecar 入口（docs/02_architecture §3.3）：uvicorn + `MURRE_READY {"port":N}` 握手 + stdin EOF 自杀。
 
 `uvicorn app.main:create_app --factory` 常规用法不受影响（本模块只被 `python -m app.server`
 或 PyInstaller 单文件入口调用）。
@@ -69,7 +69,7 @@ def main(argv: list[str] | None = None) -> int:
                 pass
         except (OSError, ValueError):
             pass
-        # 父进程死 → EOF → 优雅退出，最多等 5s 后硬退（docs/36 §3.3 / §7 S4）
+        # 父进程死 → EOF → 优雅退出，最多等 5s 后硬退（docs/02_architecture §3.3 / §7 S4）
         server.should_exit = True
         timer = threading.Timer(5.0, lambda: os._exit(0))
         timer.daemon = True

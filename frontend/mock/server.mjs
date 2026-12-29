@@ -3,7 +3,7 @@
  * 前端联调用的 Mock 后端（零依赖）。
  *
  * 目的：在后端（t_2778a101）尚未就绪时，前端也能完整演示「技能/MCP 调用轨迹 + 流式回答」。
- * 契约与 docs/pi-integration-spec.md §4 / §5 一致；事件序列照抄 §5.3 的实测形状。
+ * 契约与 docs/03_data_and_api_contract.md §4 / §5 一致；事件序列照抄 §5.3 的实测形状。
  *
  * 用法（二选一）：
  *   node mock/server.mjs                 # 监听 8000，与真实后端默认端口一致（真实后端未启动时）
@@ -19,6 +19,20 @@ const EVENT_GAP_MS = 60; // §7.1：事件之间 60ms，肉眼可见流式
 
 let sessionSeq = 0;
 const sessions = new Map();
+
+/* 项目（docs/01_product_framework §3.7）：真实后端把文档落盘，mock 只放内存 */
+let projectSeq = 0;
+const projects = new Map([
+  ['p_mock0001', {
+    id: 'p_mock0001',
+    name: '示例项目',
+    description: '离线 mock 项目（文档与文件都在内存里）',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  }],
+]);
+const docs = new Map(); // key: `${pid}/${name}` → content
+const files = new Map(); // key: `${pid}/${path}` → content（文档以外可预览的文本文件）
 
 let skills = [
   {
@@ -107,12 +121,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* --------------------------------- 会话 --------------------------------- */
 
-function createSession(title) {
+function createSession(title, projectId) {
   sessionSeq += 1;
   const id = `s_mock${String(sessionSeq).padStart(4, '0')}`;
   const s = {
     sessionId: id,
     status: 'ready',
+    projectId: projectId || 'p_mock0001',
     title: title || 'Web 试用会话',
     createdAt: new Date().toISOString(),
     messageCount: 0,
@@ -280,13 +295,147 @@ const server = createServer(async (req, res) => {
         sessions: { active: sessions.size, busy: 0 },
         skills: { enabled: skills.filter((s) => s.enabled).length, disabled: skills.filter((s) => !s.enabled).length },
         mcp: { servers: mcpServers.length, connected: mcpServers.filter((s) => s.state === 'connected').length },
+        auth: { mode: 'local', hmac: false, schema: null, canWrite: true },
       });
     }
 
+    /* 项目 / 文档 / 文件（docs/01_product_framework §3.7）：内存实现，形状与真实后端一致 */
+    if (path === '/api/projects') {
+      if (method === 'GET') return json(res, 200, { items: [...projects.values()] });
+      if (method === 'POST') {
+        const body = await readBody(req);
+        const name = String(body.name ?? '').trim();
+        if (!name || name.length > 60) return fail(res, 400, 'PROJECT_NAME_INVALID', '项目名称必填且 ≤60 字');
+        projectSeq += 1;
+        const project = {
+          id: `p_mock${String(projectSeq + 1).padStart(4, '0')}`,
+          name,
+          description: String(body.description ?? '').slice(0, 500),
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+        projects.set(project.id, project);
+        docs.set(`${project.id}/README.md`, `# ${name}\n\n${project.description}\n`);
+        return json(res, 201, project);
+      }
+    }
+    const projectMatch = /^\/api\/projects\/([^/]+)$/.exec(path);
+    if (projectMatch) {
+      const pid = decodeURIComponent(projectMatch[1]);
+      const project = projects.get(pid);
+      if (!project) return fail(res, 404, 'PROJECT_NOT_FOUND', `项目 ${pid} 不存在`);
+      if (method === 'GET') return json(res, 200, project);
+      if (method === 'PATCH') {
+        const body = await readBody(req);
+        if (body.name !== undefined) {
+          const name = String(body.name).trim();
+          if (!name || name.length > 60) return fail(res, 400, 'PROJECT_NAME_INVALID', '项目名称必填且 ≤60 字');
+          project.name = name;
+        }
+        if (body.description !== undefined) project.description = String(body.description).slice(0, 500);
+        project.updatedAt = new Date().toISOString();
+        return json(res, 200, project);
+      }
+      if (method === 'DELETE') {
+        projects.delete(pid);
+        for (const key of [...sessions.keys()]) if (sessions.get(key).projectId === pid) sessions.delete(key);
+        for (const key of [...docs.keys()]) if (key.startsWith(`${pid}/`)) docs.delete(key);
+        return json(res, 204, null);
+      }
+    }
+    const filesMatch = /^\/api\/projects\/([^/]+)\/(files|file)$/.exec(path);
+    if (filesMatch) {
+      const pid = decodeURIComponent(filesMatch[1]);
+      if (!projects.has(pid)) return fail(res, 404, 'PROJECT_NOT_FOUND', `项目 ${pid} 不存在`);
+      const docNodes = [...docs.keys()]
+        .filter((k) => k.startsWith(`${pid}/`))
+        .map((k) => k.slice(pid.length + 1))
+        .sort()
+        .map((name) => ({ path: `docs/${name}`, name, kind: 'file', size: Buffer.byteLength(docs.get(`${pid}/${name}`)) }));
+      if (filesMatch[2] === 'files') {
+        return json(res, 200, {
+          items: [
+            { path: 'docs', name: 'docs', kind: 'dir', children: docNodes },
+            { path: 'AGENTS.md', name: 'AGENTS.md', kind: 'file', size: 120 },
+          ],
+        });
+      }
+      const rel = url.searchParams.get('path') ?? '';
+      if (!rel || rel.startsWith('/') || rel.split('/').includes('..')) {
+        return fail(res, 400, 'PATH_INVALID', '路径不能为空、不能是绝对路径、不能包含 ..');
+      }
+      const content = rel === 'AGENTS.md'
+        ? `# 项目：${projects.get(pid).name}\n\n${projects.get(pid).description}\n`
+        : docs.get(`${pid}/${rel}`) ?? files.get(`${pid}/${rel}`);
+      if (content === undefined) return fail(res, 404, 'FILE_NOT_FOUND', `文件不存在：${rel}`);
+      if (method === 'PUT') {
+        const body = await readBody(req);
+        if (!rel.endsWith('.md')) return fail(res, 403, 'FILE_NOT_WRITABLE', 'P0 只允许写 .md 文件');
+        docs.set(`${pid}/${rel}`, String(body.content ?? ''));
+      }
+      return json(res, 200, {
+        path: rel,
+        name: rel.split('/').pop(),
+        size: Buffer.byteLength(content),
+        isText: true,
+        content,
+      });
+    }
+    const docsMatch = /^\/api\/projects\/([^/]+)\/docs(?:\/([^/]+))?$/.exec(path);
+    if (docsMatch) {
+      const pid = decodeURIComponent(docsMatch[1]);
+      if (!projects.has(pid)) return fail(res, 404, 'PROJECT_NOT_FOUND', `项目 ${pid} 不存在`);
+      if (!docsMatch[2]) {
+        if (method === 'GET') {
+          const items = [...docs.keys()]
+            .filter((k) => k.startsWith(`${pid}/`))
+            .map((k) => ({ name: k.slice(pid.length + 1) }))
+            .sort((a, b) => a.name.localeCompare(b.name));
+          return json(res, 200, { items });
+        }
+        if (method === 'POST') {
+          const body = await readBody(req);
+          let name = String(body.name ?? '').trim();
+          if (!name) return fail(res, 400, 'DOC_NAME_INVALID', '文档名不能为空');
+          if (!name.toLowerCase().endsWith('.md')) name += '.md';
+          if (name.startsWith('.') || name.includes('/') || name.length > 80)
+            return fail(res, 400, 'DOC_NAME_INVALID', '文档名不合法');
+          if (docs.has(`${pid}/${name}`)) return fail(res, 409, 'DOC_EXISTS', `文档已存在：${name}`);
+          docs.set(`${pid}/${name}`, String(body.content ?? ''));
+          return json(res, 201, { name });
+        }
+      } else {
+        const name = decodeURIComponent(docsMatch[2]);
+        const key = `${pid}/${name}`;
+        if (method === 'GET') {
+          if (!docs.has(key)) return fail(res, 404, 'DOC_NOT_FOUND', `文档不存在：${name}`);
+          return json(res, 200, { name, content: docs.get(key) });
+        }
+        if (method === 'PUT') {
+          if (!docs.has(key)) return fail(res, 404, 'DOC_NOT_FOUND', `文档不存在：${name}`);
+          const body = await readBody(req);
+          docs.set(key, String(body.content ?? ''));
+          return json(res, 200, { name });
+        }
+        if (method === 'DELETE') {
+          if (!docs.has(key)) return fail(res, 404, 'DOC_NOT_FOUND', `文档不存在：${name}`);
+          docs.delete(key);
+          return json(res, 204, null);
+        }
+      }
+    }
+
     /* 会话 */
+    if (path === '/api/sessions' && method === 'GET') {
+      const pid = url.searchParams.get('projectId');
+      const items = [...sessions.values()]
+        .filter((s) => !pid || s.projectId === pid)
+        .map((s) => ({ ...s, live: true, runCount: 0 }));
+      return json(res, 200, { items });
+    }
     if (path === '/api/sessions' && method === 'POST') {
       const body = await readBody(req);
-      const s = createSession(body.title);
+      const s = createSession(body.title, body.projectId);
       return json(res, 201, sessionView(s));
     }
     const sessionMatch = /^\/api\/sessions\/([^/]+)(\/reset)?$/.exec(path);

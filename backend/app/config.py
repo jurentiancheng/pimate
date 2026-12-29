@@ -137,10 +137,11 @@ def _resolve_pi_bin(configured: str) -> str | None:
 
 @dataclass(frozen=True)
 class UserRuntime:
-    """用户级磁盘目录（docs/36 §4.4）：agents/<sid>、pi-sessions、logs 三段。"""
+    """用户级磁盘目录（docs/02_architecture §4.4 + docs/01_product_framework §3.7）：agents/<sid>、projects/<pid>、pi-sessions、logs。"""
 
     root: Path
     agents_dir: Path
+    projects_dir: Path
     pi_sessions_dir: Path
     logs_dir: Path
 
@@ -153,10 +154,6 @@ class Settings:
     # auto: 先试 live，spawn/模型不可用时自动降级到 mock
     driver: str = "auto"
     runtime_dir: Path = field(default_factory=lambda: REPO_ROOT / "runtime")
-    # 业务系统目录（apps/<id>/app.yaml）：配置即代码，改完重启生效
-    apps_dir: Path = field(default_factory=lambda: REPO_ROOT / "apps")
-    # 老请求不传 appId 时落到哪个 app
-    default_app_id: str = "demo"
     pi_bin: str | None = field(default_factory=lambda: _resolve_pi_bin(""))
 
     # 模型（写入 <agent-dir>/models.json）
@@ -223,7 +220,7 @@ class Settings:
         return bool(user_id) and user_id in self.write_user_ids
 
     def user_runtime(self, user_id: str | None) -> UserRuntime:
-        """用户级磁盘路径的唯一生成点（docs/36 §4.4）。
+        """用户级磁盘路径的唯一生成点（docs/02_architecture §4.4）。
 
         空 uid 回落 "local"：直接构造 AgentSession 不传 user_id 的调用方（单测）与 local 形态同路。
         """
@@ -232,11 +229,12 @@ class Settings:
         rt = UserRuntime(
             root=root,
             agents_dir=root / "agents",
+            projects_dir=root / "projects",
             pi_sessions_dir=root / "pi-sessions",
             logs_dir=root / "logs",
         )
-        # 用户级目录 0700（docs/36 §4.4 / §9-9）：含用户原文，跨用户不可读
-        for d in (rt.root, rt.agents_dir, rt.pi_sessions_dir, rt.logs_dir):
+        # 用户级目录 0700（docs/02_architecture §4.4 / §9-9）：含用户原文，跨用户不可读
+        for d in (rt.root, rt.agents_dir, rt.projects_dir, rt.pi_sessions_dir, rt.logs_dir):
             d.mkdir(parents=True, exist_ok=True)
             try:
                 d.chmod(0o700)
@@ -311,8 +309,6 @@ class Settings:
     def ensure_dirs(self) -> None:
         for d in (
             self.runtime_dir,
-            # 只建 apps 本身：app 子目录是人的资产，程序不该凭空生成业务配置
-            self.apps_dir,
             self.skills_dir,
             self.skills_disabled_dir,
             self.probe_agent_dir,
@@ -328,8 +324,6 @@ class Settings:
         return cls(
             driver=_env("PI_DRIVER", "auto").strip().lower() or "auto",
             runtime_dir=Path(_env("PI_RUNTIME_DIR", str(REPO_ROOT / "runtime"))).expanduser(),
-            apps_dir=Path(_env("PI_APPS_DIR", str(REPO_ROOT / "apps"))).expanduser(),
-            default_app_id=_env("PI_DEFAULT_APP_ID", "demo").strip() or "demo",
             pi_bin=_resolve_pi_bin(_env("PI_BIN", "")),
             model_provider=_env("PI_MODEL_PROVIDER", "mock"),
             model_id=_env("PI_MODEL_ID", "mock-model"),

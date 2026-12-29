@@ -1,4 +1,38 @@
-/** 展示层小工具：时间、截断、错误码引导文案 */
+/** 展示层小工具：时间、截断、文件名校验、错误码引导文案 */
+
+/** 相对时间（项目卡与侧栏会话项）：>7 天退回日期 */
+export function relTime(iso?: string | null): string {
+  if (!iso) return '';
+  const t = Date.parse(iso);
+  if (!t) return '';
+  const diff = Date.now() - t;
+  if (diff < 60_000) return '刚刚';
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`;
+  if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)} 天前`;
+  const d = new Date(t);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export const DOC_NAME_ERROR = '文件名只能包含中文、字母、数字与 - _ .，最长 80 字';
+
+/** 文档名规则（docs/04_ui_ux_design §2.3）：trim 1–80，自动补 .md，拒绝 / \ .. 与以 . 开头；非法返回 null */
+export function docFileName(raw: string): string | null {
+  let name = raw.trim();
+  if (!name) return null;
+  if (!name.toLowerCase().endsWith('.md')) name += '.md';
+  if (name.length > 80) return null;
+  if (name.startsWith('.') || name.includes('..') || /[/\\]/.test(name)) return null;
+  if (!/^[\w.\-\u4e00-\u9fa5]+$/.test(name)) return null;
+  return name;
+}
+
+/** 默认文档名后缀：20261229-1430 */
+export function fileStamp(ts: number = Date.now()): string {
+  const d = new Date(ts);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+}
 
 export function timeStr(ts: number = Date.now()): string {
   const d = new Date(ts);

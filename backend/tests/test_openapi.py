@@ -1,4 +1,4 @@
-"""开放 API /openapi/v1 测试（SQLite，docs/36 §6 / §9-10）。
+"""开放 API /openapi/v1 测试（SQLite，docs/02_architecture §6 / §9-10）。
 
 覆盖：gateway 无头 401、local 可达、建会话 201、SSE session_ready..done、同 requestId 409、
 DELETE 204、/skills 不暴露 404、413 / 429、审计 JSONL 带 requestId、apps/mcp-servers/probe。
@@ -60,12 +60,8 @@ def test_gateway_openapi_requires_identity(tmp_path: Path, monkeypatch):
         return {"servers": [], "errors": [], "note": "fake"}
 
     monkeypatch.setattr(McpService, "_run_mcp_list", fake_run_mcp_list)
-    apps_dir = tmp_path / "apps"
-    (apps_dir / "demo").mkdir(parents=True)
-    (apps_dir / "demo" / "app.yaml").write_text("id: demo\nname: d\ndescription: d\nowner: o\n", encoding="utf-8")
     cfg = Settings(
         runtime_dir=tmp_path / "runtime",
-        apps_dir=apps_dir,
         driver="mock",
         pi_bin=str(tmp_path / "no-such-pi"),
         model_base_url="",
@@ -128,26 +124,25 @@ def test_openapi_does_not_expose_skills(client: TestClient):
     assert client.post("/openapi/v1/skills", json={}).status_code == 404
 
 
-def test_openapi_apps_and_mcp(client: TestClient):
-    apps = client.get("/openapi/v1/apps").json()["items"]
-    assert any(a["id"] == "demo" for a in apps)
-    assert client.get("/openapi/v1/apps/demo").status_code == 200
-    assert client.get("/openapi/v1/apps/nope").status_code == 404
+def test_openapi_apps_gone_mcp_servers_instead(client: TestClient):
+    """docs/01_product_framework A7：`/openapi/v1/apps*` 404；改实例级 `/mcp-servers` + probe。"""
+    assert client.get("/openapi/v1/apps").status_code == 404
+    assert client.get("/openapi/v1/apps/demo").status_code == 404
+    assert client.get("/openapi/v1/apps/demo/mcp-servers").status_code == 404
 
-    # 挂一个全局 MCP server 再查 app 的 mcp-servers + 单条强制探针
     assert client.post(
         "/api/mcp/servers", json={"name": "probe-srv", "url": "http://127.0.0.1:3009/mcp"}
     ).status_code == 201
-    body = client.get("/openapi/v1/apps/demo/mcp-servers").json()
+    body = client.get("/openapi/v1/mcp-servers").json()
     assert "items" in body and "errors" in body
     item = next(i for i in body["items"] if i["name"] == "probe-srv")
     assert set(item) == {"name", "transport", "url", "state", "exposure", "tools", "error"}
     assert "headers" not in item and "env" not in item  # 凭据不对外
 
-    probed = client.post("/openapi/v1/apps/demo/mcp-servers/probe-srv/probe")
+    probed = client.post("/openapi/v1/mcp-servers/probe-srv/probe")
     assert probed.status_code == 200, probed.text
     assert probed.json()["item"]["name"] == "probe-srv"
-    assert client.post("/openapi/v1/apps/demo/mcp-servers/nope/probe").status_code == 404
+    assert client.post("/openapi/v1/mcp-servers/nope/probe").status_code == 404
 
 
 # ---------------------------------------------------------------- 413 / 429
@@ -174,62 +169,12 @@ def test_openapi_rate_limited_429(client: TestClient):
 
 
 def test_cors_allows_desktop_bundle_origin(client: TestClient):
-    # desktop/main.js 用 app://bundle 托管前端（docs/36 §3.3）
+    # desktop/main.js 用 app://bundle 托管前端（docs/02_architecture §3.3）
     assert "app://bundle" in Settings().cors_origins
     assert "app://murre" in Settings().cors_origins
     resp = client.get("/api/health", headers={"Origin": "app://bundle"})
     assert resp.status_code == 200
     assert resp.headers.get("access-control-allow-origin") == "app://bundle"
-
-
-def test_openapi_app_limits_429(tmp_path: Path, monkeypatch):
-    """app 级 rpm 阈值叠加在全局限流上（docs/36 §6.3）：超限 429 RATE_LIMITED。"""
-    from app.services.mcp import McpService
-
-    async def fake_run_mcp_list(self: McpService, agent_dir: Path) -> dict[str, Any]:
-        return {"servers": [], "errors": [], "note": "fake"}
-
-    monkeypatch.setattr(McpService, "_run_mcp_list", fake_run_mcp_list)
-    apps_dir = tmp_path / "apps"
-    for aid, extra in (("demo", ""), ("limited", "limits:\n  rpm: 2\n")):
-        d = apps_dir / aid
-        d.mkdir(parents=True)
-        (d / "app.yaml").write_text(
-            f"id: {aid}\nname: {aid}\ndescription: d\nowner: o\n{extra}", encoding="utf-8"
-        )
-    cfg = Settings(
-        runtime_dir=tmp_path / "runtime",
-        apps_dir=apps_dir,
-        driver="mock",
-        pi_bin=str(tmp_path / "no-such-pi"),
-        model_base_url="",
-    )
-    cfg.ensure_dirs()
-    with TestClient(create_app(cfg)) as c:
-        for _ in range(2):
-            assert c.post("/openapi/v1/sessions", json={"appId": "limited"}).status_code == 201
-        resp = c.post("/openapi/v1/sessions", json={"appId": "limited"})
-        assert resp.status_code == 429
-        assert resp.json()["error"]["code"] == "RATE_LIMITED"
-        # 其他 app 不受该 app 阈值影响
-        assert c.post("/openapi/v1/sessions", json={"appId": "demo"}).status_code == 201
-
-
-def test_openapi_yaml_mcp_declaration_not_500(client: TestClient, settings: Settings):
-    """P2-3：app 声明 .yaml 的 mcp 文件时，/openapi/v1 读法要与 services/apps.py 一致（YAML）。"""
-    app_dir = settings.apps_dir / "yamlmcp"
-    app_dir.mkdir(parents=True)
-    (app_dir / "app.yaml").write_text(
-        "id: yamlmcp\nname: yaml 系统\ndescription: d\nowner: o\nmcp: mcp.yaml\n", encoding="utf-8"
-    )
-    (app_dir / "mcp.yaml").write_text(
-        "mcpServers:\n  y-srv:\n    url: http://127.0.0.1:3009/mcp\n", encoding="utf-8"
-    )
-    client.app.state.apps.load()  # 模拟后端启动加载 apps/
-
-    resp = client.get("/openapi/v1/apps/yamlmcp/mcp-servers")
-    assert resp.status_code == 200, resp.text
-    assert any(i["name"] == "y-srv" for i in resp.json()["items"]), resp.text
 
 
 def test_openapi_idempotency_is_per_user(tmp_path: Path, monkeypatch):
@@ -240,12 +185,8 @@ def test_openapi_idempotency_is_per_user(tmp_path: Path, monkeypatch):
         return {"servers": [], "errors": [], "note": "fake"}
 
     monkeypatch.setattr(McpService, "_run_mcp_list", fake_run_mcp_list)
-    apps_dir = tmp_path / "apps"
-    (apps_dir / "demo").mkdir(parents=True)
-    (apps_dir / "demo" / "app.yaml").write_text("id: demo\nname: d\ndescription: d\nowner: o\n", encoding="utf-8")
     cfg = Settings(
         runtime_dir=tmp_path / "runtime",
-        apps_dir=apps_dir,
         driver="mock",
         pi_bin=str(tmp_path / "no-such-pi"),
         model_base_url="",

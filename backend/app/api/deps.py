@@ -1,4 +1,4 @@
-"""身份依赖（docs/36 §4）：AUTH_MODE=local 恒 "local"；gateway 只认网关透传的 X-User-Id。
+"""身份依赖（docs/02_architecture §4）：AUTH_MODE=local 恒 "local"；gateway 只认网关透传的 X-User-Id。
 
 - 账号体系已移除：这里不再有注册/登录/令牌；gateway **永远忽略** Authorization。
 - 签名（`X-Auth-Sign: v1=<hex(hmac_sha256(secret, "uid\\n<ts>"))>`，±300s）**只对 /openapi/v1/*
@@ -37,7 +37,7 @@ def normalize_user_id(raw: str | None) -> str:
 
 
 def sign_payload(uid: str, ts: str) -> str:
-    """签名串只含 uid + ts（docs/36 Q8）；将来要绑请求方法/路径/体，改这里并升 v2 前缀。"""
+    """签名串只含 uid + ts（docs/02_architecture Q8）；将来要绑请求方法/路径/体，改这里并升 v2 前缀。"""
     return f"{uid}\n{ts}"
 
 

@@ -6,7 +6,15 @@ from typing import Any
 # code -> (HTTP 状态码, 是否可重试)
 ERROR_CODES: dict[str, tuple[int, bool]] = {
     "SESSION_NOT_FOUND": (404, False),
-    "APP_NOT_FOUND": (404, False),
+    "PROJECT_NOT_FOUND": (404, False),
+    "PROJECT_NAME_INVALID": (400, False),
+    "DOC_NOT_FOUND": (404, False),
+    "DOC_EXISTS": (409, False),
+    "DOC_NAME_INVALID": (400, False),
+    "FILE_NOT_FOUND": (404, False),
+    "FILE_NOT_WRITABLE": (403, False),
+    "PATH_INVALID": (400, False),
+    "PATH_FORBIDDEN": (403, False),
     "SESSION_BUSY": (409, True),
     "DUPLICATE_REQUEST": (409, False),
     "PAYLOAD_TOO_LARGE": (413, False),

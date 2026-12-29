@@ -9,6 +9,7 @@ from fastapi import APIRouter, Request
 
 from ..config import Settings
 from ..pi.proc import build_env
+from .deps import normalize_user_id
 from ..pi.session import session_env_preview
 
 router = APIRouter(tags=["health"])
@@ -47,6 +48,14 @@ async def health(request: Request) -> dict[str, Any]:
     registry = state.registry
     skills_svc = state.skills_svc
     mcp_svc = state.mcp_svc
+
+    # health 是存活探针（curl / 监控不带身份），所以身份可选：带了就按它算 canWrite，没带 = 无写权限。
+    raw_uid = request.headers.get("x-user-id")
+    uid: str | None
+    if settings.auth_mode == "local":
+        uid = "local"
+    else:
+        uid = normalize_user_id(raw_uid) if raw_uid else None
 
     version = await pi_version(settings)
     installed = bool(settings.pi_bin) and version is not None
@@ -89,11 +98,11 @@ async def health(request: Request) -> dict[str, Any]:
             "mode": settings.auth_mode,
             "hmac": bool(settings.gateway_hmac_secret),
             "schema": settings.pg_schema if settings.pg_dsn else None,
+            # 前端据此禁用设置页写按钮（docs/04_ui_ux_design H2）；写权限 = WRITE_USER_IDS（local 恒 true）
+            "canWrite": settings.is_writer(uid),
         },
         "skills": {"enabled": len(names["enabled"]), "disabled": len(names["disabled"])},
         "mcp": {"servers": len(merged), "connected": connected},
-        # 排障第一现场：app 真的被加载了吗
-        "apps": {"count": len(state.apps.apps), "ids": sorted(state.apps.apps)},
         "env": session_env_preview(settings),
         "mcpErrors": probe.get("errors") or [],
         "piNote": probe.get("note"),
