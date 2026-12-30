@@ -12,10 +12,10 @@
 
 | # | 文件 | 写什么 | 状态 |
 |---|---|---|---|
-| 01 | `docs/requirements/01_product_framework.md` | 产品框架与需求：两形态定义、本期范围、功能框架（页面/路由/流程）、用户与记忆模型、与旧实现差距、分期与验收（A1–A9）、已确认的 Q1–Q5 | ✅ v1.1 |
+| 01 | `docs/requirements/01_product_framework.md` | 产品框架与需求：两形态定义、本期范围、功能框架（页面/路由/流程）、用户与记忆模型、与旧实现差距、分期与验收（A1–A9）、已确认的 Q1–Q5 | ✅ v1.2 |
 | 02 | `docs/specs/02_architecture.md` | 技术架构：形态切换（`AUTH_MODE`）、运行时、身份与鉴权、存储抽象（SQLite/PG）、SSE 链路、风险表 R1–R18、14 条实现细节、参考实现 | ✅ v1.3 |
-| 03 | `docs/specs/03_data_and_api_contract.md` | **as-built 契约**：5 张表与迁移、`/api/*` 与 `/openapi/v1/*` 端点、SSE 事件、错误码、磁盘布局、文档/文件规则 | ✅ v1.0 |
-| 04 | `docs/design/04_ui_ux_design.md` | UI/UE：路由 9 条、5 页面布局与组件、三态矩阵、断点 1199/767、10 条可量测走查判据 V1–V10、前端文件落点 | ✅ v1.0 |
+| 03 | `docs/specs/03_data_and_api_contract.md` | **as-built 契约**：5 张表与迁移、`/api/*` 与 `/openapi/v1/*` 端点、SSE 事件、错误码、磁盘布局、文档/文件规则 | ✅ v1.1 |
+| 04 | `docs/design/04_ui_ux_design.md` | UI/UE：路由 9 条、5 页面布局与组件、三态矩阵、断点 1199/767、可量测走查判据（v1.1 拆形态 1 V1–V10b / B/S W1–W10）、前端文件落点 | ✅ v1.1 |
 | 05 | `docs/specs/05_security_and_identity.md` | 安全与权限：身份来源与边界、HMAC 范围、端点矩阵、写权限、隔离/路径安全、部署红线、负例位置 | ✅ v1.0 |
 | 06 | `docs/specs/06_deploy_and_ops.md` | 部署运维：起服务命令、B/S 生产要点、环境变量全表、迁移步骤、备份、日志与排障、脚本索引 | ✅ v1.0 |
 | 07 | `docs/specs/07_acceptance_and_testing.md` | 验收：14 条命令清单与期望数字、A1–A9 判据与状态、人工步骤（uid 入口 + P0 走查）、走查读数、加用例规则 | ✅ v1.0 |
