@@ -2565,3 +2565,30 @@ pre,
     grid-template-columns: 1fr;
   }
 }
+
+/* ------------------------- 首启引导 / 关于块（v1.3，04 §3.3） ------------------------- */
+.preset-card.active {
+  border-color: var(--brand);
+}
+
+button.preset-card {
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+.onboarding-note {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 12px 0 0;
+}
+
+.about-group {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}

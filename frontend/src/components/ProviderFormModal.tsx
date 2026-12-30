@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Field, Modal, Spinner } from './ui';
 import type { ModelProvider, ProviderApi, ProviderPreset } from '../types';
 
@@ -39,6 +39,12 @@ export default function ProviderFormModal({
   idError = null,
   isCurrentDefault = false,
   firstProvider = false,
+  /** 首启引导态（04 §2.7）：预设卡代替下拉、隐藏「保存后设为默认」、底部 跳过/测试/保存并设为默认 */
+  onboarding = false,
+  testing = false,
+  testState = null,
+  onTest,
+  onSkip,
   onSubmit,
   onClose,
 }: {
@@ -52,6 +58,11 @@ export default function ProviderFormModal({
   idError?: string | null;
   isCurrentDefault?: boolean;
   firstProvider?: boolean;
+  onboarding?: boolean;
+  testing?: boolean;
+  testState?: ReactNode;
+  onTest?: (v: ProviderFormValue) => void;
+  onSkip?: () => void;
   onSubmit: (v: ProviderFormValue) => void;
   onClose: () => void;
 }) {
@@ -125,15 +136,24 @@ export default function ProviderFormModal({
   const submit = () => {
     setTouched(true);
     if (invalid) return;
-    onSubmit({
-      name: name.trim(),
-      id: mode === 'create' ? pid.trim() || undefined : undefined,
-      api,
-      baseUrl: baseUrl.trim().replace(/\/+$/, ''),
-      apiKey,
-      models: models.map((m) => ({ id: m.id.trim(), name: m.name.trim() || undefined })),
-      makeDefault,
-    });
+    onSubmit(formValue());
+  };
+
+  const formValue = (): ProviderFormValue => ({
+    name: name.trim(),
+    id: mode === 'create' ? pid.trim() || undefined : undefined,
+    api,
+    baseUrl: baseUrl.trim().replace(/\/+$/, ''),
+    apiKey,
+    models: models.map((m) => ({ id: m.id.trim(), name: m.name.trim() || undefined })),
+    makeDefault,
+  });
+
+  /** 引导态「测试」：先过校验，再交给上层先保存后测（D-21） */
+  const test = () => {
+    setTouched(true);
+    if (invalid) return;
+    onTest?.(formValue());
   };
 
   const setRow = (index: number, patch: Partial<Row>) =>
@@ -143,20 +163,60 @@ export default function ProviderFormModal({
     <Modal
       open={open}
       wide
-      title={mode === 'create' ? '新增供应商' : `编辑供应商 · ${initial?.name ?? ''}`}
-      onClose={close}
+      title={onboarding ? '先配一个模型' : mode === 'create' ? '新增供应商' : `编辑供应商 · ${initial?.name ?? ''}`}
+      onClose={onboarding ? onClose : close}
       footer={
-        <>
-          <button type="button" className="btn btn-ghost" onClick={close} disabled={submitting}>
-            取消
-          </button>
-          <button type="button" className="btn btn-primary" onClick={submit} disabled={submitting}>
-            {submitting ? <Spinner label="保存中" /> : mode === 'create' ? '添加' : '保存'}
-          </button>
-        </>
+        onboarding ? (
+          <>
+            <button type="button" className="btn btn-ghost" onClick={onSkip} disabled={submitting || testing}>
+              跳过
+            </button>
+            <span className="spacer" />
+            <button type="button" className="btn btn-ghost" onClick={test} disabled={submitting || testing}>
+              {testing ? <Spinner label="测试中" /> : '测试'}
+            </button>
+            <button type="button" className="btn btn-primary" onClick={submit} disabled={submitting || testing}>
+              {submitting ? <Spinner label="保存中" /> : '保存并设为默认'}
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="btn btn-ghost" onClick={close} disabled={submitting}>
+              取消
+            </button>
+            <button type="button" className="btn btn-primary" onClick={submit} disabled={submitting}>
+              {submitting ? <Spinner label="保存中" /> : mode === 'create' ? '添加' : '保存'}
+            </button>
+          </>
+        )
       }
     >
-      {mode === 'create' ? (
+      {onboarding ? (
+        <>
+          <p className="muted small">
+            选一个供应商、填上 API Key，就能开始对话。也可以稍后在「设置 → 模型供应商」里配置。
+          </p>
+          {presets.length ? (
+            <div className="preset-row">
+              {presets.map((p) => (
+                <button
+                  key={p.preset}
+                  type="button"
+                  className={`preset-card ${preset === p.preset ? 'active' : ''}`}
+                  onClick={() => applyPreset(p.preset)}
+                >
+                  <strong>{p.name}</strong>
+                  <span className="mono small ellipsis" title={p.baseUrl}>
+                    {p.baseUrl}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      {!onboarding && mode === 'create' ? (
         <Field
           label="预设"
           hint={preset === 'custom' ? undefined : `已带入 ${presets.find((p) => p.preset === preset)?.name} 初值，可继续修改`}
@@ -274,15 +334,22 @@ export default function ProviderFormModal({
         {modelLines.length ? <span className="field-error">{modelLines.join('；')}</span> : null}
       </div>
 
-      <label className="row gap small">
-        <input
-          type="checkbox"
-          checked={makeDefault}
-          disabled={mode === 'edit' && isCurrentDefault}
-          onChange={(e) => setMakeDefault(e.target.checked)}
-        />
-        保存后设为默认
-      </label>
+      {onboarding ? (
+        <>
+          <p className="onboarding-note">「测试」会先保存这条供应商</p>
+          {testState ? <div className="test-state">{testState}</div> : null}
+        </>
+      ) : (
+        <label className="row gap small">
+          <input
+            type="checkbox"
+            checked={makeDefault}
+            disabled={mode === 'edit' && isCurrentDefault}
+            onChange={(e) => setMakeDefault(e.target.checked)}
+          />
+          保存后设为默认
+        </label>
+      )}
 
       {serverError ? <div className="err-text small">{serverError}</div> : null}
     </Modal>

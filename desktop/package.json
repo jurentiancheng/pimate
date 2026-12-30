@@ -6,9 +6,57 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "prep:runtime": "bash scripts/prepare-runtime.sh",
+    "dist": "npm --prefix ../frontend run build && electron-builder --mac"
   },
   "devDependencies": {
-    "electron": "^40.10.3"
+    "electron": "^40.10.3",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.murre.desktop",
+    "productName": "Murre",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "sidecar.js",
+      "logfile.js",
+      "diagnostics.js",
+      "prompt.html",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../frontend/dist",
+        "to": "web"
+      },
+      {
+        "from": ".build/runtime",
+        "to": "bin"
+      }
+    ],
+    "mac": {
+      "identity": null,
+      "hardenedRuntime": false,
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ]
+    }
   }
 }

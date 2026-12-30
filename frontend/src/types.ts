@@ -8,10 +8,16 @@ export interface HealthModel {
   provider: string;
   id: string;
   name?: string;
+  /** 模型来源：provider = 供应商文件默认；env = PI_MODEL_*；default = 内置 mock（09 §2） */
+  source?: string;
+  /** true = 端点还是内置 mock；首启引导（04 §2.7）用它判断「还没配真模型」 */
+  mockEndpoint?: boolean;
 }
 
 export interface Health {
   status: 'ok' | 'degraded';
+  /** 后端版本（FastAPI app.version）；桌面「关于」块用（10 §10） */
+  version?: string;
   driver?: string;
   pi?: { installed?: boolean; version?: string; path?: string };
   model?: HealthModel;
@@ -224,4 +230,33 @@ export interface ProviderTestResult {
   httpStatus?: number;
   latencyMs: number;
   errorMessage?: string;
+}
+
+/* ------------------- Electron 壳注入的 preload 面（10 §11；浏览器/B/S 下没有） ------------------- */
+
+export interface SidecarState {
+  state: 'ready' | 'restarting' | 'failed';
+  attempt?: number;
+  port?: number;
+}
+
+export interface MurreBridge {
+  apiBase?: string;
+  /** 当前工作区 id（`--murre-workspace=` 注入） */
+  workspace?: string;
+  versions?: { app?: string; electron?: string; chrome?: string; node?: string };
+  switchWorkspace?: (id: string) => Promise<{ apiBase?: string; workspace?: string; error?: string }>;
+  listWorkspaces?: () => Promise<{ current: string; items: Array<{ id: string; current: boolean }> }>;
+  createWorkspace?: (id: string) => Promise<{ workspace?: string; error?: string }>;
+  restartSidecar?: () => Promise<unknown>;
+  clearWorkspace?: () => Promise<{ cleared?: boolean; workspace?: string; error?: string }>;
+  exportDiagnostics?: () => Promise<{ path?: string; canceled?: boolean; error?: string }>;
+  /** 返回取消订阅函数 */
+  onSidecarState?: (cb: (state: SidecarState) => void) => () => void;
+}
+
+declare global {
+  interface Window {
+    murre?: MurreBridge;
+  }
 }

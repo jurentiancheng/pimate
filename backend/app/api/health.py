@@ -83,6 +83,8 @@ async def health(request: Request) -> dict[str, Any]:
 
     return {
         "status": "degraded" if degraded else "ok",
+        # 后端版本取 FastAPI app.version（docs/specs/10_desktop_packaging.md §10），别复制字符串
+        "version": request.app.version,
         "driver": driver,
         "effectiveDriver": effective_driver,
         "pi": {"installed": installed, "version": version, "path": settings.pi_bin},

@@ -11,6 +11,7 @@ def test_health_reports_skills_and_mcp(client):
     resp = client.get("/api/health")
     assert resp.status_code == 200
     body = resp.json()
+    assert body["version"] == client.app.version  # 桌面「关于」块的后端版本来源
     assert body["driver"] == "mock"
     assert body["skills"]["enabled"] >= 1  # 内置技能只剩 calculator
     assert body["mcp"]["connected"] == 1

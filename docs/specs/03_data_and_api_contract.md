@@ -1,7 +1,7 @@
 ---
 title: 数据模型与接口契约（as-built 基线）
-status: ✅ 基线 v1.2（2026-12-30，与代码一致；v1.2 模型供应商 as-built 补链：`model_providers.json` 磁盘布局 + 4 错误码 + 前端类型，端点表指向 09）
-version: v1.2
+status: ✅ 基线 v1.3（2026-12-30，与代码一致；v1.3 Desktop 第一期 as-built：`/api/health` 加 `version`）
+version: v1.3
 date: 2026-12-30
 scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘布局。设计理由见 docs/specs/02_architecture.md；产品口径见 docs/requirements/01_product_framework.md
 ---
@@ -62,7 +62,7 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 
 | 方法 | 路径 | 请求 | 响应 / 说明 |
 |---|---|---|---|
-| GET | `/api/health` | — | `{status,driver,effectiveDriver,pi,model,sessions,auth:{mode,hmac,schema,canWrite},skills,mcp,env,mcpErrors,piNote}`。`canWrite`：带合法 uid 时是否在写白名单，不带身份 `false` |
+| GET | `/api/health` | — | `{status,version,driver,effectiveDriver,pi,model,sessions,auth:{mode,hmac,schema,canWrite},skills,mcp,env,mcpErrors,piNote}`。`canWrite`：带合法 uid 时是否在写白名单，不带身份 `false`。`version` = 后端版本，取 `request.app.version`（与 `backend/app/main.py` 的 FastAPI 常量同源，不另存字符串），Desktop 关于页与诊断包 `meta.backendVersion` 用它 |
 | GET | `/api/projects` | — | `{items:[{id,name,description,createdAt,updatedAt}]}`（当前用户的） |
 | POST | `/api/projects` | `{name, description?}` | 201 单对象；`PROJECT_NAME_INVALID` 400 |
 | GET | `/api/projects/{pid}` | — | 单对象；404 `PROJECT_NOT_FOUND` |
@@ -157,3 +157,5 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | 2026-12-29 | v1.0 | 首版：5 表、`/api/*` 与 `/openapi/v1/*`、SSE 事件、错误码、磁盘布局（P0 as-built） |
 | 2026-12-29 | v1.1 | 「界面布局与交互调整」：**无端点/字段变化**；补两条语义注记（`POST /api/sessions` 不传 `projectId`=默认项目= B/S 模式用；`GET /api/sessions` 不传 `projectId`=用户全部会话= B/S 模式用）。原因：B/S 视图隐藏项目概念但复用同一接口（`docs/archive/2026-12-29_布局交互调整_方案.md`） |
 | 2026-12-30 | v1.2 | 模型供应商迭代（as-built）：§1.3 磁盘布局加 `model_providers.json`（0600，不建表）；§2 加指向 `docs/specs/09_model_providers.md` §3 的说明（7 个 `/api/model-providers*` 端点不在此重复）；§5 加 4 个错误码（`PROVIDER_INVALID`/`PROVIDER_NOT_FOUND`/`PROVIDER_EXISTS`/`PROVIDERS_UNAVAILABLE`）；§6 加前端类型 `ModelProvider` 等 5 个；写入权限说明补「模型供应商」 |
+| 2026-12-30 | v1.3 | Desktop 第一期 as-built：`GET /api/health` 响应加 `version`（= `request.app.version`，与 `backend/app/main.py` 同源），供关于页与诊断包 `meta.backendVersion` 使用（`docs/specs/10_desktop_packaging.md` §10 C10、`backend/app/api/health.py:87`）；其余端点/表/SSE 无变化 |
+

@@ -5,7 +5,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { docFileName } from './format.ts';
+import { docFileName, redactProviderError } from './format.ts';
+
+test('redactProviderError：Key 与 Bearer 一律打码', () => {
+  assert.equal(redactProviderError('bad key sk-abcdef123456 for host'), 'bad key sk-*** for host');
+  assert.equal(redactProviderError('Bearer abcdefghijklmnop denied'), 'Bearer *** denied');
+  assert.equal(redactProviderError('x'.repeat(200)).length, 120);
+});
 
 test('docFileName：自动补 .md、保留中文、去空白', () => {
   assert.equal(docFileName('新文档'), '新文档.md');
