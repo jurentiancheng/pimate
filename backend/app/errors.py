@@ -8,6 +8,8 @@ ERROR_CODES: dict[str, tuple[int, bool]] = {
     "SESSION_NOT_FOUND": (404, False),
     "PROJECT_NOT_FOUND": (404, False),
     "PROJECT_NAME_INVALID": (400, False),
+    # 迭代 11：绑定本地目录（docs/specs/11_app_sidebar.md §4）
+    "PROJECT_DIR_INVALID": (400, False),
     "DOC_NOT_FOUND": (404, False),
     "DOC_EXISTS": (409, False),
     "DOC_NAME_INVALID": (400, False),

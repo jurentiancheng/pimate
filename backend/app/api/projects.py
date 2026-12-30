@@ -28,7 +28,7 @@ async def list_projects(request: Request, uid: Uid) -> dict[str, Any]:
 
 @router.post("/projects", status_code=201)
 async def create_project(payload: ProjectCreateRequest, request: Request, uid: Uid) -> JSONResponse:
-    project = await request.app.state.projects.create(uid, payload.name, payload.description)
+    project = await request.app.state.projects.create(uid, payload.name, payload.description, payload.sourceDir)
     return JSONResponse(status_code=201, content=request.app.state.projects.public(project))
 
 

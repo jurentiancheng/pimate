@@ -60,6 +60,8 @@ inputs: docs/specs/10_desktop_packaging.md（v1.2 契约）、docs/requirements/
 
 原生菜单与 `dialog.showMessageBox` 都在主进程，**不是渲染层 UI**——本节只登记文案、勾选规则与危险态，界面样式由系统决定；04 不为它们加组件。
 
+> **与迭代 11 的侧栏「工作区」区区分**：本菜单的「工作区」= **数据区**（`<userData>/workspaces/<ws>`，切它 = 换 `MURRE_DB`/`PI_RUNTIME_DIR` 并重建窗口）；迭代 11（`docs/design/11_app_sidebar.md`）在渲染层侧栏加的「工作区」区 = **项目列表**（`GET /api/projects`），两者同名不同物，菜单名不变、互不触发。选本地项目目录（迭代 11 `murre:pick-directory`）**不会**切数据区。
+
 **菜单结构**（契约 `docs/specs/10_desktop_packaging.md` §7/§8/§13）
 
 | 菜单 | 项 | 规则 |

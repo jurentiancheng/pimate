@@ -176,6 +176,8 @@ exec "$DIR/node" "$DIR/pi/node_modules/@earendil-works/pi-coding-agent/dist/bund
 
 ## 7. 工作区（最小闭环）
 
+> 命名区分：本节「工作区」= **数据区**（`<userData>/workspaces/<ws>` 数据根）。迭代 11（`docs/specs/11_app_sidebar.md`）里的侧栏「工作区」区是**项目列表**，与本节无关、互不触发。
+
 | 面 | 契约 |
 |---|---|
 | 目录与 id | 工作区 = `<userData>/workspaces/<id>/`；`id` 规则 `^[a-z0-9][a-z0-9._-]{0,63}$`（已有 `desktop/sidecar.js:6` 的 `WS_ID`）；当前 id 默认 `default`（`main.js:14` 读 `MURRE_WORKSPACE`） |

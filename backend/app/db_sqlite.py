@@ -30,7 +30,9 @@ create table if not exists projects (
     description    text not null default '',
     created_at     text not null {_TS_DEFAULT},
     updated_at     text not null {_TS_DEFAULT},
-    archived_at    text
+    archived_at    text,
+    -- 迭代 11：绑定的本地项目目录（绝对路径）；NULL = 根在托管目录
+    source_dir     text
 );
 create index if not exists idx_projects_user on projects(user_id, updated_at desc);
 
@@ -158,6 +160,10 @@ class SqliteDatabase:
             conn.execute(
                 "update sessions set project_id = ? where user_id = ? and project_id is null", (pid, uid)
             )
+        # 老库补列：source_dir（迭代 11，docs/specs/11_app_sidebar.md §5.1）
+        project_cols = {row["name"] for row in conn.execute("pragma table_info(projects)")}
+        if "source_dir" not in project_cols:
+            conn.execute("alter table projects add column source_dir text")
         # 老索引定义含 app_id：同名索引不会被 if not exists 重建，这里显式重建
         conn.execute("drop index if exists idx_sessions_user")
         conn.execute(

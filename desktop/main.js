@@ -12,6 +12,7 @@ const {
 } = require('./sidecar');
 const { createLogger } = require('./logfile');
 const { exportDiagnostics } = require('./diagnostics');
+const { e2ePickDir, pickResult } = require('./pickdir');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 /** 打包态前端在 Contents/Resources/web（= frontend/dist），开发态读仓库产物（10 §1） */
@@ -492,6 +493,23 @@ if (!app.requestSingleInstanceLock()) {
     });
     ipcMain.handle('murre:clear-workspace', () => clearWorkspace());
     ipcMain.handle('murre:export-diagnostics', () => runExportDiagnostics());
+    // 迭代 11（docs/specs/11_app_sidebar.md §1）：选本地项目目录；只读型，不落盘
+    ipcMain.handle('murre:pick-directory', async () => {
+      const injected = e2ePickDir(process.env.MURRE_E2E_PICK_DIR);
+      if (injected) return injected;
+      try {
+        const opts = {
+          title: '选择项目目录',
+          buttonLabel: '选择此目录',
+          properties: ['openDirectory', 'createDirectory'],
+          defaultPath: os.homedir(),
+        };
+        const r = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+        return pickResult(r);
+      } catch (err) {
+        return { canceled: true, error: String(err && err.message ? err.message : err) };
+      }
+    });
 
     try {
       await bootSidecar();

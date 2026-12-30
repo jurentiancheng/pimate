@@ -99,6 +99,12 @@ export default function App() {
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [sideError, setSideError] = useState<string | null>(null);
   const [creatingSession, setCreatingSession] = useState(false);
+  // 迭代 11（design/11 §2）：local 侧栏手风琴 + 项目行 `＋` + 选目录
+  const [expandedPid, setExpandedPid] = useState<string | null>(null);
+  const [creatingSessionFor, setCreatingSessionFor] = useState<string | null>(null);
+  const [newSessionErrorFor, setNewSessionErrorFor] = useState<{ pid: string; error: string } | null>(null);
+  const [pickError, setPickError] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
   const [deletingSession, setDeletingSession] = useState<SessionSummary | null>(null);
   const [lastProjectId, setLastProjectId] = useState<string | null>(() =>
     localStorage.getItem(LAST_PROJECT_KEY),
@@ -225,24 +231,28 @@ export default function App() {
       sortedProjects[0]?.id ??
       null;
 
-  const sessionsProjectId = isBS ? null : effectivePid;
-
   const loadSessions = useCallback(async () => {
     if (!canRequest) return;
     setSessionsLoading(true);
     try {
-      const res = await api.listSessions(sessionsProjectId);
+      // 迭代 11 H23：local 也取全量（侧栏按 projectId 分组）；B/S 本来就取全量
+      const res = await api.listSessions(null);
       setSessions(res.items ?? []);
     } catch {
       setSessions([]);
     } finally {
       setSessionsLoading(false);
     }
-  }, [canRequest, sessionsProjectId]);
+  }, [canRequest]);
 
   useEffect(() => {
     void loadSessions();
   }, [loadSessions]);
+
+  // 手风琴默认展开当前项目；当前项目变化时跟随（design/11 H25）
+  useEffect(() => {
+    setExpandedPid(effectivePid);
+  }, [effectivePid]);
 
   const toggleCollapsed = () => {
     setCollapsed((prev) => {
@@ -252,9 +262,12 @@ export default function App() {
     });
   };
 
-  const openSession = (sid: string) => {
+  const openSession = (sid: string, pid?: string) => {
     if (isBS) navigate(`/chat/${sid}`);
-    else if (effectivePid) navigate(`/projects/${effectivePid}/chat/${sid}`);
+    else {
+      const target = pid ?? sessions.find((s) => s.sessionId === sid)?.projectId ?? effectivePid;
+      if (target) navigate(`/projects/${target}/chat/${sid}`);
+    }
   };
 
   const newSession = async () => {
@@ -277,16 +290,58 @@ export default function App() {
     }
   };
 
+  /** 迭代 11 D-34：项目行 `＋` = 在该项目下新建会话（先走未保存确认，取消则不发请求） */
+  const addSession = async (pid: string) => {
+    if (creatingSessionFor || !canRequest) return;
+    if (!confirmLeave()) return;
+    setCreatingSessionFor(pid);
+    setNewSessionErrorFor(null);
+    try {
+      const created = await api.createSession({ projectId: pid });
+      await loadSessions();
+      setExpandedPid(pid);
+      navigate(`/projects/${created.projectId ?? pid}/chat/${created.sessionId}`);
+    } catch (e) {
+      setNewSessionErrorFor({ pid, error: (e as Error).message });
+    } finally {
+      setCreatingSessionFor(null);
+    }
+  };
+
+  /** 迭代 11 D-35：壳层选本地项目目录 → 新建绑定该目录的项目（不切数据区、不跳路由） */
+  const pickDirectory = async () => {
+    if (!murre?.pickDirectory || picking) return;
+    setPicking(true);
+    setPickError(null);
+    try {
+      const r = await murre.pickDirectory();
+      if (r?.error) {
+        setPickError(r.error);
+        return;
+      }
+      if (!r || r.canceled || !r.path) return;
+      const name = r.path.split(/[\\/]/).filter(Boolean).pop() || '未命名项目';
+      const created = await api.createProject({ name, sourceDir: r.path });
+      await loadProjects();
+      setExpandedPid(created.id);
+    } catch (e) {
+      setPickError((e as Error).message);
+    } finally {
+      setPicking(false);
+    }
+  };
+
   const removeSession = async () => {
     if (!deletingSession) return;
     const sid = deletingSession.sessionId;
+    const targetPid = deletingSession.projectId ?? effectivePid;
     try {
       await api.deleteSession(sid);
       setDeletingSession(null);
       await loadSessions();
       if (activeSid === sid) {
         if (isBS) navigate('/chat', { replace: true });
-        else if (effectivePid) navigate(`/projects/${effectivePid}/chat`, { replace: true });
+        else if (targetPid) navigate(`/projects/${targetPid}/chat`, { replace: true });
       }
     } catch (e) {
       setDeletingSession(null);
@@ -382,6 +437,14 @@ export default function App() {
         canCreateSession={canRequest}
         newSessionError={sideError}
         onNewSession={() => void newSession()}
+        expandedPid={expandedPid}
+        onToggleProject={(next) => setExpandedPid((prev) => (prev === next ? null : next))}
+        onAddSession={(target) => void addSession(target)}
+        creatingSessionFor={creatingSessionFor}
+        newSessionErrorFor={newSessionErrorFor}
+        onPickDirectory={() => void pickDirectory()}
+        pickError={pickError}
+        picking={picking}
         onOpenSession={openSession}
         onDeleteSession={(sid) => setDeletingSession(sessions.find((s) => s.sessionId === sid) ?? null)}
         onSwitchUser={() => setSwitchOpen(true)}

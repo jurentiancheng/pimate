@@ -29,19 +29,33 @@ export interface SidebarProps {
   /** 当前项目（形态 1 = URL pid → lastProjectId → 第一项） */
   pid: string | null;
   onSelectProject: (pid: string) => void;
+  /** 全部项目的会话（GET /api/sessions 无 projectId），组件内按 projectId 分组（迭代 11 H23） */
   sessions: SessionSummary[];
   sessionsLoading: boolean;
   activeSid: string | null;
+  /** B/S 全局新会话 */
   creatingSession: boolean;
   canCreateSession: boolean;
   newSessionError: string | null;
   onNewSession: () => void;
-  onOpenSession: (sid: string) => void;
+  /** 迭代 11：受控手风琴 + 项目行 `＋`（design/11 §2） */
+  expandedPid: string | null;
+  onToggleProject: (pid: string) => void;
+  onAddSession: (pid: string) => void;
+  creatingSessionFor: string | null;
+  newSessionErrorFor: { pid: string; error: string } | null;
+  onPickDirectory: () => void;
+  pickError: string | null;
+  picking: boolean;
+  onOpenSession: (sid: string, pid?: string) => void;
   onDeleteSession: (sid: string) => void;
   onSwitchUser: () => void;
 }
 
-/** 侧栏（04 §1.2）：展开 248 / 折叠 56 图标轨；会话面板头行 = 当前项目下拉 + 新会话 */
+/**
+ * 侧栏：local = 工作区（项目列表，可滚动）+ 配置（设置，贴底）两段（design/11 §1.2）；
+ * B/S 保持 04 §1.2 现状（身份块 + 会话面板 + 底部设置）。
+ */
 export default function Sidebar(p: SidebarProps) {
   const navigate = useNavigate();
   const initial = (p.uid ?? '?').slice(0, 1).toUpperCase();
@@ -50,6 +64,33 @@ export default function Sidebar(p: SidebarProps) {
     navigate(path);
   };
   const home = () => go(p.isBS ? '/chat' : '/projects');
+  const pickable = typeof window.murre?.pickDirectory === 'function';
+
+  const renderSession = (s: SessionSummary, pid?: string) => (
+    <div key={s.sessionId} className={`session-item ${p.activeSid === s.sessionId ? 'active' : ''}`}>
+      <button
+        type="button"
+        className="session-open"
+        title={s.title || '未命名会话'}
+        onClick={() => {
+          p.onCloseNav();
+          p.onOpenSession(s.sessionId, pid);
+        }}
+      >
+        <span className="session-title ellipsis">{s.title || '未命名会话'}</span>
+        <span className="session-meta muted small">{relTime(s.updatedAt ?? s.createdAt)}</span>
+      </button>
+      <button
+        type="button"
+        className="session-del"
+        title="删除会话"
+        aria-label={`删除会话 ${s.title || s.sessionId}`}
+        onClick={() => p.onDeleteSession(s.sessionId)}
+      >
+        <TrashIcon />
+      </button>
+    </div>
+  );
 
   if (p.collapsed) {
     return (
@@ -73,37 +114,52 @@ export default function Sidebar(p: SidebarProps) {
         >
           <LogoMark />
         </button>
-        <span
-          className="rail-btn rail-avatar"
-          title={`当前用户：${p.uid ?? '未带身份'}`}
-          aria-label={`当前用户：${p.uid ?? '未带身份'}`}
-        >
-          {initial}
-        </span>
-        <button
-          type="button"
-          className="rail-btn rail-primary"
-          title="新会话"
-          aria-label="新会话"
-          disabled={!p.canCreateSession || p.creatingSession}
-          onClick={p.onNewSession}
-        >
-          <PlusIcon />
-        </button>
-        <button
-          type="button"
-          className="rail-btn"
-          title="会话"
-          aria-label="会话"
-          onClick={p.onToggleCollapsed}
-        >
-          <ChatIcon />
-        </button>
-        <span className="rail-spacer" />
-        {p.isBS ? null : (
-          <button type="button" className="rail-btn" title="项目" aria-label="项目" onClick={() => go('/projects')}>
-            <FolderIcon />
-          </button>
+        {p.isBS ? (
+          <>
+            <span
+              className="rail-btn rail-avatar"
+              title={`当前用户：${p.uid ?? '未带身份'}`}
+              aria-label={`当前用户：${p.uid ?? '未带身份'}`}
+            >
+              {initial}
+            </span>
+            <button
+              type="button"
+              className="rail-btn rail-primary"
+              title="新会话"
+              aria-label="新会话"
+              disabled={!p.canCreateSession || p.creatingSession}
+              onClick={p.onNewSession}
+            >
+              <PlusIcon />
+            </button>
+            <button
+              type="button"
+              className="rail-btn"
+              title="会话"
+              aria-label="会话"
+              onClick={p.onToggleCollapsed}
+            >
+              <ChatIcon />
+            </button>
+            <span className="rail-spacer" />
+          </>
+        ) : (
+          <>
+            {pickable ? (
+              <button
+                type="button"
+                className="rail-btn"
+                title="选择本地项目目录"
+                aria-label="选择本地项目目录"
+                disabled={p.picking}
+                onClick={p.onPickDirectory}
+              >
+                <FolderIcon />
+              </button>
+            ) : null}
+            <span className="rail-spacer" />
+          </>
         )}
         <button type="button" className="rail-btn" title="设置" aria-label="设置" onClick={() => go('/settings')}>
           <SettingsIcon />
@@ -112,156 +168,200 @@ export default function Sidebar(p: SidebarProps) {
     );
   }
 
-  const projectValue = p.pid ?? '';
-  const selectDisabled = p.projectsLoading || p.projects.length === 0;
-
-  return (
-    <aside className="sidebar">
-      <div className="brand">
-        <button type="button" className="brand-home" title="Murre 智能体工作台" onClick={home}>
-          <span className="brand-logo">
-            <LogoMark />
-          </span>
-          <span className="brand-text">
-            <span className="brand-title">Murre</span>
-            <span className="brand-sub">智能体工作台</span>
-          </span>
+  const brandRow = (
+    <div className="brand">
+      <button type="button" className="brand-home" title="Murre 智能体工作台" onClick={home}>
+        <span className="brand-logo">
+          <LogoMark />
+        </span>
+        <span className="brand-text">
+          <span className="brand-title">Murre</span>
+          <span className="brand-sub">智能体工作台</span>
+        </span>
+      </button>
+      {p.mobileDrawer ? null : (
+        <button
+          type="button"
+          className="sidebar-toggle"
+          title="折叠侧栏"
+          aria-label="折叠侧栏"
+          aria-expanded
+          onClick={p.onToggleCollapsed}
+        >
+          <CollapseIcon dir="left" />
         </button>
-        {p.mobileDrawer ? null : (
-          <button
-            type="button"
-            className="sidebar-toggle"
-            title="折叠侧栏"
-            aria-label="折叠侧栏"
-            aria-expanded
-            onClick={p.onToggleCollapsed}
-          >
-            <CollapseIcon dir="left" />
-          </button>
-        )}
-      </div>
+      )}
+    </div>
+  );
 
-      <div className="sidebar-identity">
-        <span className="uid-avatar">{initial}</span>
-        <div className="uid-meta">
-          {p.localMode ? (
-            <span className="uid-name">本地模式</span>
-          ) : p.uid ? (
-            <span className="uid-name ellipsis" title={`当前用户：${p.uid}`}>
-              当前用户：{p.uid}
-            </span>
-          ) : (
-            <span className="uid-name uid-missing">未带身份</span>
-          )}
-        </div>
-        {p.localMode ? null : (
+  // ---------------------------------------------------------------- B/S：现状不动（04 §1.2 / design/11 W28）
+  if (p.isBS) {
+    return (
+      <aside className="sidebar">
+        {brandRow}
+        <div className="sidebar-identity">
+          <span className="uid-avatar">{initial}</span>
+          <div className="uid-meta">
+            {p.uid ? (
+              <span className="uid-name ellipsis" title={`当前用户：${p.uid}`}>
+                当前用户：{p.uid}
+              </span>
+            ) : (
+              <span className="uid-name uid-missing">未带身份</span>
+            )}
+          </div>
           <button type="button" className="icon-btn" title="切换用户" aria-label="切换用户" onClick={p.onSwitchUser}>
             <SwitchIcon />
           </button>
-        )}
-      </div>
+        </div>
 
-      <div className="sidebar-sessions session-panel">
-        <div className="sidebar-sessions-head session-panel-head">
-          {p.isBS ? (
+        <div className="sidebar-sessions session-panel">
+          <div className="sidebar-sessions-head session-panel-head">
             <span className="session-panel-label">会话</span>
-          ) : (
-            <select
-              className="app-picker-select"
-              aria-label="当前项目"
-              value={projectValue}
-              disabled={selectDisabled}
-              onChange={(e) => p.onSelectProject(e.target.value)}
+            {p.projectsError ? (
+              <button
+                type="button"
+                className="icon-btn"
+                title="重试加载项目"
+                aria-label="重试加载项目"
+                onClick={p.onReloadProjects}
+              >
+                ↻
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="btn btn-ghost tiny"
+              disabled={!p.canCreateSession || p.creatingSession}
+              onClick={p.onNewSession}
             >
-              {p.projects.length === 0 ? (
-                <option value="">{p.projectsError ? '加载失败' : '默认项目（未归类）'}</option>
-              ) : null}
-              {p.projects.map((proj) => (
-                <option key={proj.id} value={proj.id}>
-                  {proj.name}
-                </option>
-              ))}
-            </select>
-          )}
-          {p.projectsError ? (
+              + 新会话
+            </button>
+          </div>
+
+          {p.newSessionError ? <div className="bubble-error small pad">{p.newSessionError}</div> : null}
+
+          <div className="sidebar-session-list">
+            {p.sessionsLoading ? (
+              [0, 1, 2].map((i) => <span key={i} className="skeleton session-skeleton" />)
+            ) : p.sessions.length === 0 ? (
+              <>
+                <div className="muted small pad">还没有会话</div>
+                <div className="muted small pad">点「+ 新会话」开始</div>
+              </>
+            ) : (
+              p.sessions.map((s) => renderSession(s))
+            )}
+          </div>
+        </div>
+
+        <nav className="nav sidebar-nav">
+          <NavLink to="/settings" className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}>
+            <span className="nav-ico">
+              <SettingsIcon />
+            </span>
+            <span>设置</span>
+          </NavLink>
+        </nav>
+      </aside>
+    );
+  }
+
+  // ---------------------------------------------------------------- local：工作区 + 配置两段（design/11 §1.2）
+  return (
+    <aside className="sidebar sidebar-local">
+      {brandRow}
+
+      <div className="sidebar-workspace">
+        <div className="sidebar-workspace-head">
+          <span className="workspace-title">工作区</span>
+          {pickable ? (
             <button
               type="button"
               className="icon-btn"
-              title="重试加载项目"
-              aria-label="重试加载项目"
-              onClick={p.onReloadProjects}
+              title="选择本地项目目录"
+              aria-label="选择本地项目目录"
+              disabled={p.picking}
+              onClick={p.onPickDirectory}
             >
-              ↻
+              <FolderIcon />
             </button>
           ) : null}
-          <button
-            type="button"
-            className="btn btn-ghost tiny"
-            disabled={!p.canCreateSession || p.creatingSession}
-            onClick={p.onNewSession}
-          >
-            + 新会话
-          </button>
         </div>
+        {p.pickError ? <div className="sidebar-workspace-err">{p.pickError}</div> : null}
 
-        {p.newSessionError ? <div className="bubble-error small pad">{p.newSessionError}</div> : null}
-
-        <div className="sidebar-session-list">
-          {p.sessionsLoading ? (
+        <div className="sidebar-workspace-body">
+          {p.projectsLoading ? (
             [0, 1, 2].map((i) => <span key={i} className="skeleton session-skeleton" />)
-          ) : p.sessions.length === 0 ? (
-            <>
-              <div className="muted small pad">
-                {p.isBS ? '还没有会话' : p.pid ? '当前项目还没有会话' : '还没有会话'}
-              </div>
-              <div className="muted small pad">点「+ 新会话」开始</div>
-            </>
+          ) : p.projectsError ? (
+            <div className="sidebar-workspace-empty">
+              加载失败{' '}
+              <button type="button" className="btn btn-ghost tiny" onClick={p.onReloadProjects}>
+                ↻ 重试
+              </button>
+            </div>
+          ) : p.projects.length === 0 ? (
+            <div className="sidebar-workspace-empty">
+              还没有项目
+              <br />
+              {pickable ? '点右上角文件夹图标选择本地目录' : '去项目页新建'}
+            </div>
           ) : (
-            p.sessions.map((s) => (
-              <div key={s.sessionId} className={`session-item ${p.activeSid === s.sessionId ? 'active' : ''}`}>
-                <button
-                  type="button"
-                  className="session-open"
-                  title={s.title || '未命名会话'}
-                  onClick={() => {
-                    p.onCloseNav();
-                    p.onOpenSession(s.sessionId);
-                  }}
-                >
-                  <span className="session-title ellipsis">{s.title || '未命名会话'}</span>
-                  <span className="session-meta muted small">{relTime(s.updatedAt ?? s.createdAt)}</span>
-                </button>
-                <button
-                  type="button"
-                  className="session-del"
-                  title="删除会话"
-                  aria-label={`删除会话 ${s.title || s.sessionId}`}
-                  onClick={() => p.onDeleteSession(s.sessionId)}
-                >
-                  <TrashIcon />
-                </button>
-              </div>
-            ))
+            p.projects.map((proj) => {
+              const open = p.expandedPid === proj.id;
+              const list = p.sessions.filter((s) => s.projectId === proj.id);
+              return (
+                <div key={proj.id}>
+                  <div className={`project-row ${p.pid === proj.id ? 'active' : ''}`}>
+                    <button
+                      type="button"
+                      className="project-name"
+                      title={proj.name}
+                      aria-expanded={open}
+                      onClick={() => p.onToggleProject(proj.id)}
+                    >
+                      {proj.name}
+                    </button>
+                    <button
+                      type="button"
+                      className="project-add"
+                      title={`在 ${proj.name} 新建会话`}
+                      aria-label={`在 ${proj.name} 新建会话`}
+                      disabled={!p.canCreateSession || p.creatingSessionFor !== null}
+                      onClick={() => p.onAddSession(proj.id)}
+                    >
+                      <PlusIcon />
+                    </button>
+                  </div>
+                  {p.newSessionErrorFor?.pid === proj.id ? (
+                    <div className="bubble-error small pad">{p.newSessionErrorFor.error}</div>
+                  ) : null}
+                  {open ? (
+                    <div className="project-sessions">
+                      {p.sessionsLoading ? (
+                        [0, 1, 2].map((i) => <span key={i} className="skeleton session-skeleton" />)
+                      ) : list.length === 0 ? (
+                        <div className="muted small pad">当前项目还没有会话</div>
+                      ) : (
+                        list.map((s) => renderSession(s, proj.id))
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })
           )}
         </div>
       </div>
 
-      <nav className="nav sidebar-nav">
-        {p.isBS ? null : (
-          <NavLink to="/projects" className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}>
-            <span className="nav-ico">
-              <FolderIcon />
-            </span>
-            <span>项目</span>
-          </NavLink>
-        )}
+      <div className="sidebar-config">
         <NavLink to="/settings" className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}>
           <span className="nav-ico">
             <SettingsIcon />
           </span>
           <span>设置</span>
         </NavLink>
-      </nav>
+      </div>
     </aside>
   );
 }

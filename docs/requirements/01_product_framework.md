@@ -1,7 +1,7 @@
 ---
 title: 产品框架：Murre 智能体工作台（个人智能体助理 / 智能体微服务）
-status: ✅ 基线 v1.8（2026-12-30 结构整理：§九/§十 迭代需求拆为 `requirements/09`、`requirements/10` 同号分册；本文件只留产品框架 + §九 迭代索引 + §十 变更记录）
-version: v1.8
+status: ✅ 基线 v1.9（2026-12-30 §九 迭代索引加迭代 11 行「App 侧栏改版（local）」；框架正文未变）
+version: v1.9
 date: 2026-12-30
 branch: liuxuan/dual-form（PR #5 已开，工作区干净）
 related: docs/specs/02_architecture.md (v1.3，技术架构；即原 docs/36)、docs/archive/37_desktop_history_storage_eval.md、docs/archive/38_dual_form_s0s4_impl_review.md、docs/archive/39_goal_delta_spec.md、docs/archive/40_goal_delta_impl_report.md、docs/archive/32_user-and-history_requirements.md、README.md
@@ -372,8 +372,9 @@ Electron 打包与桌面安装包、gateway / SSO 接入、多副本、长期记
 |---|---|---|---|---|---|
 | 09 | 模型供应商（2026-12-30） | `docs/requirements/09_model_providers.md`（原 §九） | `docs/specs/09_model_providers.md` | `docs/design/09_model_providers.md` | ✅ 已实施（I11–I17） |
 | 10 | Desktop 第一期（2026-12-30） | `docs/requirements/10_desktop_packaging.md`（原 §十） | `docs/specs/10_desktop_packaging.md` | `docs/design/10_desktop_packaging.md` | ✅ 已实施（I18–I26） |
+| 11 | App 侧栏改版（local，2026-12-30） | `docs/requirements/11_app_sidebar.md` | `docs/specs/11_app_sidebar.md` | `docs/design/11_app_sidebar.md` | ❄ 计划（I27–I33、W23–W28） |
 
-下一个迭代从 **11** 起往下续，不复用编号。新迭代的流程：`docs/specs/08_iteration_process.md` §2。
+下一个迭代从 **12** 起往下续，不复用编号。新迭代的流程：`docs/specs/08_iteration_process.md` §2。
 
 **旧号 → 新位置**（代码注释 / 报告里的旧引用按此对照；节号沿用不变）：
 
@@ -398,3 +399,4 @@ Electron 打包与桌面安装包、gateway / SSO 接入、多副本、长期记
 | 2026-12-30 | v1.6 | §十 状态改「已实施」：8 项全部落地，I18–I22/I24/I26 实跑通过、I23/I25 端到端未自动跑；契约升 v1.1；验收 State 见 `docs/specs/07_acceptance_and_testing.md` §2.2，实施细节与偏差见 `docs/_inbox/2026-12-30_Desktop第一期_实施报告.md` |
 | 2026-12-30 | v1.7 | §十 收尾：I23/I25 用壳层测试钩子（`MURRE_E2E`）在打包 App 上端到端跑通，**I18–I26 全部 ✅**；`/api/health` 的 `version` 补进 `docs/specs/03_data_and_api_contract.md`（v1.3）；契约升 v1.2、验收基线升 v1.3 |
 | 2026-12-30 | v1.8 | 按迭代同号拆分：原 §九（模型供应商）→ `docs/requirements/09_model_providers.md`、原 §十（Desktop 第一期）→ `docs/requirements/10_desktop_packaging.md`（正文与 9.x/10.x 节号原样迁入）；本文 §九 改为「迭代需求索引」（含旧号→新位置映射），原变更记录顺延 §十；同步 `docs/conventions.md` §7 与 `docs/README.md` |
+| 2026-12-30 | v1.9 | §九 迭代索引加 **11** 行（App 侧栏改版（local）：`requirements/11_app_sidebar.md` ↔ `specs/11_app_sidebar.md` ↔ `design/11_app_sidebar.md`，❄ 计划）；「下一个迭代编号」改 12 |
