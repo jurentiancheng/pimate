@@ -177,3 +177,51 @@ export interface SessionDetail {
 }
 
 
+
+/* ------------------------- 模型供应商（docs/specs/09_model_providers.md） ------------------------- */
+
+export type ProviderApi = 'openai-completions' | 'anthropic-messages';
+
+export interface ProviderModel {
+  id: string;
+  name?: string;
+  contextWindow?: number;
+  maxTokens?: number;
+}
+
+/** `apiKey` 只有两种合法取值：`***`（后端有 Key）与 `''`（没填） */
+export interface ModelProvider {
+  id: string;
+  name: string;
+  preset: string | null;
+  api: ProviderApi;
+  baseUrl: string;
+  apiKey: string;
+  models: ProviderModel[];
+  enabled: boolean;
+  isDefault: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ProviderPreset {
+  preset: string;
+  name: string;
+  api: ProviderApi;
+  baseUrl: string;
+  models: ProviderModel[];
+}
+
+export interface ModelProvidersResponse {
+  items: ModelProvider[];
+  defaultProviderId: string | null;
+  defaultModelId: string | null;
+  presets?: ProviderPreset[];
+}
+
+export interface ProviderTestResult {
+  ok: boolean;
+  httpStatus?: number;
+  latencyMs: number;
+  errorMessage?: string;
+}

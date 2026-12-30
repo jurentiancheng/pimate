@@ -18,6 +18,7 @@ from ..config import Settings
 from ..errors import ApiError, error_body
 from ..services.projects import Project
 from ..services.mcp import McpService
+from ..services.providers import ProviderService, ResolvedModel
 from ..services.skills import SkillService
 from .proc import PiProcess, PiProcessError, PiTimeoutError, build_env
 from .translator import EventTranslator, map_error_code
@@ -81,6 +82,10 @@ class AgentSession:
         self.settings = settings
         self.skills_svc = skills_svc
         self.mcp_svc = mcp_svc
+        # 模型供应商（docs/specs/09_model_providers.md §2）：每次 start() 重新解析，
+        # 供应商默认变了，重启后的会话就用新的那一个
+        self.providers_svc = ProviderService(settings)
+        self.resolved: ResolvedModel | None = None
         self.title = title or "未命名会话"
         self.client_id = client_id
 
@@ -113,12 +118,13 @@ class AgentSession:
     def model_info(self) -> dict[str, Any]:
         if self.mode == "mock" and self.degraded_from is None:
             return {"provider": "mock-driver", "id": "mock-driver", "name": "Mock Driver"}
+        resolved = self.resolved
         return {
-            "provider": self.settings.model_provider,
-            "id": self.settings.model_id,
-            "name": self.settings.model_name,
+            "provider": resolved.provider_id if resolved else self.settings.model_provider,
+            "id": resolved.model_id if resolved else self.settings.model_id,
+            "name": resolved.name if resolved else self.settings.model_name,
             # 真实请求会打到这个端点（pi 只从 models.json 的 baseUrl 取），一并暴露便于对账
-            "baseUrl": self.settings.model_base_url,
+            "baseUrl": resolved.base_url if resolved else self.settings.model_base_url,
         }
 
     @property
@@ -146,6 +152,8 @@ class AgentSession:
         self.agent_dir.chmod(0o700)
         self.runtime.pi_sessions_dir.mkdir(parents=True, exist_ok=True)
         self.runtime.logs_dir.mkdir(parents=True, exist_ok=True)
+        # 先解析（文件默认 → env → mock），再按解析结果写 models.json / --provider / env
+        self.resolved = self.providers_svc.resolve()
         self._write_models_json()
         # 项目说明复制成 agent-dir/AGENTS.md（每会话唯一配置目录，mcp.json/models.json 同款做法）
         if self.project is not None and self.project.instructions_path.is_file():
@@ -192,22 +200,23 @@ class AgentSession:
         return self.settings.driver == "auto" and not self.settings.real_model_configured
 
     def _write_models_json(self) -> None:
-        if not self.settings.model_base_url:
+        resolved = self.resolved or self.providers_svc.resolve()
+        if not resolved.base_url:
             return
         data = {
             "$schema": "https://pi.dev/schemas/models.schema.json",
             "providers": {
-                self.settings.model_provider: {
-                    "baseUrl": self.settings.model_base_url,
-                    "api": self.settings.model_api,
+                resolved.provider_id: {
+                    "baseUrl": resolved.base_url,
+                    "api": resolved.api,
                     # 规范 §3.4：只写变量名，后端不落明文 key
-                    "apiKey": "${" + self.settings.api_key_env + "}",
+                    "apiKey": "${" + resolved.api_key_env + "}",
                     "models": [
                         {
-                            "id": self.settings.model_id,
-                            "name": self.settings.model_name,
-                            "contextWindow": self.settings.model_context_window,
-                            "maxTokens": self.settings.model_max_tokens,
+                            "id": resolved.model_id,
+                            "name": resolved.name,
+                            "contextWindow": resolved.context_window,
+                            "maxTokens": resolved.max_tokens,
                         }
                     ],
                 }
@@ -243,7 +252,10 @@ class AgentSession:
             # 技能清单以平台 runtime/skills 为权威（实例级）：关掉 Pi 的自动发现，
             # 否则宿主机级技能（~/.agents/skills、~/.claude/skills）会串进会话
             argv += ["--no-skills", "--skill", str(self.agent_dir / "skills")]
-        if self.settings.model_base_url:
+        resolved = self.resolved
+        if resolved is not None and resolved.base_url:
+            argv += ["--provider", resolved.provider_id, "--model", resolved.model_id]
+        elif self.settings.model_base_url:
             argv += ["--provider", self.settings.model_provider, "--model", self.settings.model_id]
         if self.settings.tools:
             argv += ["--tools", self.settings.tools]
@@ -254,10 +266,16 @@ class AgentSession:
         # proc.py 以 "ab" 打开日志；先建 0600 文件，后续追加沿用该 inode 权限
         log_path.touch(exist_ok=True)
         log_path.chmod(0o600)
+        resolved = self.resolved
+        key_env = (
+            {resolved.api_key_env: resolved.api_key}
+            if resolved is not None
+            else {self.settings.api_key_env: self.settings.api_key_value}
+        )
         self.proc = PiProcess(
             self._argv(),
             cwd=self.settings.session_cwd or str(self.agent_dir),
-            env=build_env({self.settings.api_key_env: self.settings.api_key_value}),
+            env=build_env(key_env),
             log_path=log_path,
         )
         await self.proc.start()

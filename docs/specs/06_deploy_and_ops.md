@@ -1,8 +1,8 @@
 ---
 title: 部署与运维（启动 / 环境变量 / 迁移 / 备份 / 排障）
-status: ✅ 基线 v1.0（2026-12-29）
-date: 2026-12-29
-related: docs/specs/03_data_and_api_contract.md、docs/specs/05_security_and_identity.md（部署红线）、docs/specs/07_acceptance_and_testing.md
+status: ✅ 基线 v1.1（2026-12-30 补模型供应商：`runtime/model_providers.json` 权限/备份/解析优先级/排障）
+date: 2026-12-30
+related: docs/specs/03_data_and_api_contract.md、docs/specs/05_security_and_identity.md（部署红线）、docs/specs/07_acceptance_and_testing.md、docs/specs/09_model_providers.md（模型供应商契约）
 ---
 
 # 部署与运维
@@ -65,7 +65,8 @@ bash scripts/dev.sh --no-frontend        # 只起后端（自动化用）
 | `PI_DRIVER` | `auto` | `live` 必须真起 pi；`mock` 不起；`auto` 先试 live，只有没配真端点或 `PI_ALLOW_DEGRADE=1` 才降级 |
 | `PI_ALLOW_DEGRADE` | `0` | 允许降级到内置 Mock 驱动（假回答，排障时慎开） |
 | `PI_BIN` | `<repo>/node_modules/.bin/pi` | pi 可执行文件 |
-| `PI_MODEL_*` | mock 值 | `PROVIDER/ID/NAME/BASE_URL/API/CONTEXT_WINDOW/MAX_TOKENS`；写进 agent-dir 的 `models.json` |
+| `PI_MODEL_*` | mock 值 | `PROVIDER/ID/NAME/BASE_URL/API/CONTEXT_WINDOW/MAX_TOKENS`；写进 agent-dir 的 `models.json`。**仅在「模型供应商文件没有有效默认」时生效**（见下 `MURRE_MODEL_PROVIDERS`） |
+| `MURRE_MODEL_PROVIDERS` | 空（= `<PI_RUNTIME_DIR>/model_providers.json`） | 模型供应商配置文件路径（0600，含明文 Key）。**有默认则压过 `PI_MODEL_*`**；解析优先级与文件结构见 `docs/specs/09_model_providers.md` §1、§2 |
 | `PI_API_KEY` / `PI_API_KEY_ENV` | `mock-key` / `PI_API_KEY` | key 只经子进程 env 注入，`models.json` 只写 `${PI_API_KEY}` |
 | `PI_TOOLS` | `mcp__*` | pi 工具白名单（**P0 不给本地文件/命令能力**；放开属 P1） |
 | `PI_TIMEOUT_SEC` | 180 | 单轮硬超时 |
@@ -84,20 +85,23 @@ bash scripts/dev.sh --no-frontend        # 只起后端（自动化用）
 | 3. 校验 | 重启后 `GET /api/projects` 应见每用户一个「未归类」项目；历史会话挂在其下 |
 | 4. 可回滚性 | `users`/`tokens` drop 不可回滚 → 第 1 步是硬前置；项目回填幂等（`ensure_default`） |
 
+> **模型供应商**：文件存储（`runtime/model_providers.json`，0600，契约 `docs/specs/09_model_providers.md` §1）**不涉及库迁移**；文件不存在就是「没配供应商」，行为回落 env `PI_MODEL_*`。首次在设置页保存供应商时自动创建（权限 0600，原子写）。
+
 ## 7. 备份与恢复
 
 | 存 | 做法 |
 |---|---|
 | SQLite | **不要直接拷运行中的 `murre.db`**（WAL 未 checkpoint 时丢最近写入：实测 300 条 events 只拷到 242 条）。用 `sqlite3 app.db ".backup out.db"` 或 `VACUUM INTO 'out.db'`，或停进程后整目录拷（WAL 会合并） |
 | PostgreSQL | `pg_dump -n agent_demo` 定时；恢复按 schema 导入 |
-| 文件 | 备份 `PI_RUNTIME_DIR`（`skills/`、`mcp.json`、`users/<uid>/projects/` 是用户数据；`pi-sessions/`、`logs/` 是上下文与原始日志，可随备份一起留） |
+| 文件 | 备份 `PI_RUNTIME_DIR`（`skills/`、`mcp.json`、`model_providers.json`、`users/<uid>/projects/` 是用户数据；`pi-sessions/`、`logs/` 是上下文与原始日志，可随备份一起留） |
+| 供应商配置（含 Key） | `runtime/model_providers.json` 是**唯一存明文 API Key 的实例配置文件**（0600）：备份必须与库同机、随备份一起加密/限权保管，**不得入库、不得贴进工单/日志**；恢复后确认权限仍是 0600；不备份 = 供应商与默认模型全丢（Key 要重填） |
 | 会话数据一致性 | 库与 `pi-sessions/` 同机备份；只恢复库可查历史但 pi 上下文续不上（历史可读、续聊会重建上下文） |
 
 ## 8. 日志、审计与排障
 
 | 位置 | 内容 |
 |---|---|
-| `GET /api/health` | 第一现场：`status`、`driver/effectiveDriver`、`model.{provider,id,baseUrl,baseUrlSource,mockEndpoint}`、`auth.{mode,hmac,schema,canWrite}`、`skills/mcp` 计数、`env` 脱敏预览 |
+| `GET /api/health` | 第一现场：`status`、`driver/effectiveDriver`、`model.{provider,providerId,id,baseUrl,baseUrlSource,source,mockEndpoint,realModelConfigured}`、`auth.{mode,hmac,schema,canWrite}`、`skills/mcp` 计数、`env` 脱敏预览 |
 | `<runtime>/users/<uid>/logs/<sid>.jsonl` | 该会话原始 RPC 帧（模型/工具/错误真相） |
 | `<runtime>/logs/openapi-audit-YYYYMMDD.jsonl` | 开放 API 每请求一行（含 `status`/`runId`/`hmacOk`/`latencyMs`/`ip`；`appId` 键名遗留=projectId） |
 | `.dev-logs/`（dev.sh） | 后端/前端/mock 模型日志；`endpoints.env` 端口 |
@@ -108,7 +112,9 @@ bash scripts/dev.sh --no-frontend        # 只起后端（自动化用）
 | 页面顶部「未带身份」/401 | 是否 gateway；地址栏带 `?uid=`；`X-User-Id` 是否合法（`^[a-z0-9][a-z0-9._@-]{0,63}$`） |
 | 403 写被拒 | 是否 `WRITE_USER_IDS`；`/api/health` 的 `auth.canWrite` |
 | 404 访问被挡 | Host 不在 `PI_ALLOWED_HOSTS`；或 gateway 下对端不在 `PI_TRUSTED_NETS` |
-| 直连 `/api/chat` 报 `MODEL_UNAVAILABLE` | 看 `health.model.baseUrlSource`：`env` 压过 `dotenv` 是常态坑；`mockEndpoint=true` 说明还在打假模型 |
+| 直连 `/api/chat` 报 `MODEL_UNAVAILABLE` | 先看 `health.model.source`：`provider`=供应商文件默认生效（查 `runtime/model_providers.json` 的 `defaultProviderId/defaultModelId` 与该供应商 Key）；`env`=走 `PI_MODEL_*`；`default`=mock。再看 `health.model.baseUrl` 是否等于 `agents/<sid>/models.json` 里的 baseUrl（`baseUrlSource=env` 压过 `dotenv` 是常态坑；`mockEndpoint=true` 说明还在打假模型） |
+| 设置页改了默认供应商/Key，会话还是旧模型 | 供应商变更是按 `pendingRestart` 生效：空闲会话自动重启、**busy 会话本轮结束才重启**（`docs/specs/09_model_providers.md` §2）；急用就新建会话。核对 `GET /api/sessions/{sid}` 的 `pendingRestart` 与 `health.model.providerId` |
+| 供应商测试返回 401/超时 | 在设置页点「测试」（8s 超时，不写库）：401 多为 Key 错或协议选错（MiniMax 走 `anthropic-messages`，DeepSeek/Qwen 走 `openai-completions`）；端点以 `docs/specs/09_model_providers.md` §4 为准；`PROVIDERS_UNAVAILABLE` 则是 `runtime/model_providers.json` 读写失败（看权限 0600/目录可写） |
 | e2e 26/27（MCP 工具 isError） | 上游 `guanlang-kb` 健康度（`runtime/mcp.json`）；本仓只转发 |
 | 端口被占 | `dev.sh` 自动找空闲端口，以 `.dev-logs/endpoints.env` 为准 |
 | pi 起不来 | `PI_BIN` 是否存在；`PI_DRIVER=live` 不降级（`allowDegrade=0`）→ 503 `PI_UNAVAILABLE` |
@@ -126,3 +132,10 @@ bash scripts/dev.sh --no-frontend        # 只起后端（自动化用）
 | `scripts/build_sidecar.sh` | PyInstaller 打 sidecar 单文件（形态 1 预留，本期不要求） |
 | `backend/tools/pg_archive_userids.py` | 老 PG 留档 `distinct user_id` |
 | `scripts/accept.sh` 等产物 | `docs/acceptance/e2e/*.log`（不入库）；`gateway_accept` 写 `.dev-logs/` |
+
+## 10. 变更记录
+
+| 日期 | 版本 | 变更 |
+|---|---|---|
+| 2026-12-29 | v1.0 | 首版：两形态、起服务、B/S 生产要点、环境变量全表、迁移、备份、日志排障、脚本索引 |
+| 2026-12-30 | v1.1 | 模型供应商（`docs/specs/09_model_providers.md` v1.1）：env 表补 `MURRE_MODEL_PROVIDERS` 并写明「有默认时压过 `PI_MODEL_*`」；§6 注明供应商不涉及库迁移；§7 文件备份补 `model_providers.json` 与含明文 Key 的备份红线；§8 health 字段补 `model.providerId/source`，排障加 3 行（source 判定 / pendingRestart 生效时机 / 连通性测试报错） |

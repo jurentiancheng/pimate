@@ -1,8 +1,8 @@
 ---
 title: 数据模型与接口契约（as-built 基线）
-status: ✅ 基线 v1.1（2026-12-29，与代码一致；P0 已交付；v1.1 补 B/S 模式的两条默认项目语义注记，无端点/字段变化）
-version: v1.1
-date: 2026-12-29
+status: ✅ 基线 v1.2（2026-12-30，与代码一致；v1.2 模型供应商 as-built 补链：`model_providers.json` 磁盘布局 + 4 错误码 + 前端类型，端点表指向 09）
+version: v1.2
+date: 2026-12-30
 scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘布局。设计理由见 docs/specs/02_architecture.md；产品口径见 docs/requirements/01_product_framework.md
 ---
 
@@ -45,6 +45,7 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 ```text
 <PI_RUNTIME_DIR>/
   skills/  skills-disabled/  skills.registry.json  mcp.json    # 实例级（全 uid 共享，写权限看 WRITE_USER_IDS）
+  model_providers.json                                         # 模型供应商（实例级，0600，含明文 Key；契约 docs/specs/09_model_providers.md §1）
   logs/openapi-audit-YYYYMMDD.jsonl                            # 开放 API 审计（跨用户账本）
   users/<uid>/                                                  # 目录 0700
     projects/<pid>/{AGENTS.md, docs/*.md, …}                   # 项目目录（文件根）
@@ -55,7 +56,9 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 
 ## 2. 控制台 API（`/api/*`）
 
-身份：`gateway` 必须带 `X-User-Id`（`/api/health` 例外，身份可选）；`local` 恒 `local`。缺失/非法 uid → 401 `UNAUTHORIZED`。写实例配置（skills / mcp）需 `WRITE_USER_IDS`（local 恒可写），否则 403 `FORBIDDEN`。非受信来源在 gateway 下 404（`PI_TRUSTED_NETS`）。
+身份：`gateway` 必须带 `X-User-Id`（`/api/health` 例外，身份可选）；`local` 恒 `local`。缺失/非法 uid → 401 `UNAUTHORIZED`。写实例配置（skills / mcp / 模型供应商）需 `WRITE_USER_IDS`（local 恒可写），否则 403 `FORBIDDEN`。非受信来源在 gateway 下 404（`PI_TRUSTED_NETS`）。
+
+> **模型供应商端点不在下表重复**：`/api/model-providers*` 共 7 个端点（CRUD + `/{id}/default` + `/{id}/test` + `/presets`）、请求/响应字段、打码与 `PATCH *** = 不改` 语义、连通性测试超时，全部见 `docs/specs/09_model_providers.md` §3；存储是文件 `runtime/model_providers.json`（0600，不建表，见本文 §1.3 与 09 §1）。
 
 | 方法 | 路径 | 请求 | 响应 / 说明 |
 |---|---|---|---|
@@ -133,6 +136,10 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | `SESSION_BUSY` | 409 | true | 会话正在跑 |
 | `DUPLICATE_REQUEST` / `DOC_EXISTS` / `SKILL_EXISTS` | 409 | false | 幂等命中 / 重名 |
 | `SKILL_INVALID` / `MCP_INVALID` / `BAD_REQUEST` | 400 | false | 参数不合法 |
+| `PROVIDER_INVALID` | 400 | false | 供应商字段非法（id 正则 / baseUrl 协议 / api 枚举 / models 空或重复 / `modelId` 不属于该供应商 / 给停用供应商设默认）；字段语义见 `docs/specs/09_model_providers.md` §1、§3 |
+| `PROVIDER_NOT_FOUND` | 404 | false | 供应商不存在 |
+| `PROVIDER_EXISTS` | 409 | false | 供应商 `id` 重复 |
+| `PROVIDERS_UNAVAILABLE` | 500 | true | 供应商文件（`runtime/model_providers.json`）读写失败；**不静默回落 env** |
 | `PAYLOAD_TOO_LARGE` | 413 | false | 超 16KB/64KB |
 | `RATE_LIMITED` | 429 | true | openapi 频率/并发超限 |
 | `MODEL_UNAVAILABLE` / `PI_PROTOCOL_ERROR` | 502 | true | 模型侧不可用 / pi 协议错误 |
@@ -141,7 +148,7 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 
 ## 6. 前端契约类型
 
-`frontend/src/types.ts` 是控制台侧的字段真值来源：`Health`、`ProjectItem`、`ProjectFileNode`、`DocItem`、`ProjectFileContent`、`SessionInfo`、`SessionSummary`、`SessionDetail`、`RunRecord`/`RunEvent`、`SkillItem`、`McpServerItem`、`ChatEvent`（`seq`/`runId` + 自由字段）。`frontend/mock/server.mjs` 的响应形状与真实后端一致（含 `health.auth.canWrite`），前端独立联调用 `npm run mock`。
+`frontend/src/types.ts` 是控制台侧的字段真值来源：`Health`、`ProjectItem`、`ProjectFileNode`、`DocItem`、`ProjectFileContent`、`SessionInfo`、`SessionSummary`、`SessionDetail`、`RunRecord`/`RunEvent`、`SkillItem`、`McpServerItem`、`ModelProvider`/`ProviderPreset`/`ProviderModel`/`ModelProvidersResponse`/`ProviderTestResult`（字段语义见 `docs/specs/09_model_providers.md` §3）、`ChatEvent`（`seq`/`runId` + 自由字段）。`frontend/mock/server.mjs` 的响应形状与真实后端一致（含 `health.auth.canWrite`），前端独立联调用 `npm run mock`。
 
 ## 7. 变更记录
 
@@ -149,3 +156,4 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 |---|---|---|
 | 2026-12-29 | v1.0 | 首版：5 表、`/api/*` 与 `/openapi/v1/*`、SSE 事件、错误码、磁盘布局（P0 as-built） |
 | 2026-12-29 | v1.1 | 「界面布局与交互调整」：**无端点/字段变化**；补两条语义注记（`POST /api/sessions` 不传 `projectId`=默认项目= B/S 模式用；`GET /api/sessions` 不传 `projectId`=用户全部会话= B/S 模式用）。原因：B/S 视图隐藏项目概念但复用同一接口（`docs/archive/2026-12-29_布局交互调整_方案.md`） |
+| 2026-12-30 | v1.2 | 模型供应商迭代（as-built）：§1.3 磁盘布局加 `model_providers.json`（0600，不建表）；§2 加指向 `docs/specs/09_model_providers.md` §3 的说明（7 个 `/api/model-providers*` 端点不在此重复）；§5 加 4 个错误码（`PROVIDER_INVALID`/`PROVIDER_NOT_FOUND`/`PROVIDER_EXISTS`/`PROVIDERS_UNAVAILABLE`）；§6 加前端类型 `ModelProvider` 等 5 个；写入权限说明补「模型供应商」 |

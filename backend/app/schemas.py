@@ -93,3 +93,37 @@ class AnyPayload(BaseModel):
     model_config = {"extra": "allow"}
 
     payload: dict[str, Any] | None = None
+
+
+# ---------------------------------------------------------------- 模型供应商
+class ProviderModelInput(BaseModel):
+    id: str
+    name: str | None = None
+    contextWindow: int | None = None
+    maxTokens: int | None = None
+
+
+class ProviderCreateRequest(BaseModel):
+    # id 缺省 = 后端按 name 生成 slug（docs/specs/09_model_providers.md §3）
+    id: str | None = None
+    name: str = ""
+    preset: str | None = None
+    api: str = ""
+    baseUrl: str = ""
+    apiKey: str | None = None
+    models: list[ProviderModelInput] = Field(default_factory=list)
+    enabled: bool = True
+
+
+class ProviderPatchRequest(BaseModel):
+    name: str | None = None
+    api: str | None = None
+    baseUrl: str | None = None
+    # `***` = 回显占位，视为不修改（契约 C6）
+    apiKey: str | None = None
+    models: list[ProviderModelInput] | None = None
+    enabled: bool | None = None
+
+
+class ProviderDefaultRequest(BaseModel):
+    modelId: str | None = None

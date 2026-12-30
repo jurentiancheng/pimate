@@ -5,11 +5,16 @@ import type {
   ProjectFileContent,
   ProjectFileNode,
   ProjectItem,
+  ProviderApi,
+  ProviderModel,
+  ProviderTestResult,
   SessionDetail,
   SessionSummary,
   ChatEvent,
   Health,
   McpServerItem,
+  ModelProvider,
+  ModelProvidersResponse,
   PatchResult,
   SessionInfo,
   SkillFile,
@@ -93,6 +98,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       headers: { 'Content-Type': 'application/json', ...uidHeaders(), ...(init?.headers ?? {}) },
     });
   } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e;
     throw new ApiError(
       'NETWORK_ERROR',
       `无法连接后端 ${API_PREFIX}：${(e as Error).message}。请确认后端已启动（VITE_PROXY_TARGET / VITE_API_BASE）。`,
@@ -275,6 +281,61 @@ export const reconnectMcpServer = (name: string) =>
     method: 'POST',
     body: '{}',
   });
+
+/* -------------------------------- 模型供应商 -------------------------------- */
+
+export interface ProviderWriteBody {
+  id?: string;
+  name: string;
+  preset?: string | null;
+  api: ProviderApi;
+  baseUrl: string;
+  apiKey?: string;
+  models: Array<ProviderModel | { id: string; name?: string }>;
+}
+
+export const listModelProviders = () => request<ModelProvidersResponse>('/model-providers');
+
+export const createModelProvider = (body: ProviderWriteBody) =>
+  request<ModelProvider>('/model-providers', { method: 'POST', body: JSON.stringify(body) });
+
+export const getModelProvider = (id: string) =>
+  request<ModelProvider>(`/model-providers/${enc(id)}`);
+
+export const patchModelProvider = (id: string, patch: Partial<ProviderWriteBody> & { enabled?: boolean }) =>
+  request<ModelProvider>(`/model-providers/${enc(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+
+export const deleteModelProvider = (id: string) =>
+  request<Record<string, never>>(`/model-providers/${enc(id)}`, { method: 'DELETE' });
+
+export const setDefaultModelProvider = (id: string, modelId?: string) =>
+  request<{ defaultProviderId: string | null; defaultModelId: string | null }>(
+    `/model-providers/${enc(id)}/default`,
+    { method: 'POST', body: JSON.stringify({ modelId: modelId ?? null }) },
+  );
+
+/** 连通性测试：前端 8s 与后端一致；失败在 body 里（200），超时按固定文案返回 */
+export async function testModelProvider(id: string): Promise<ProviderTestResult> {
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), 8000);
+  try {
+    return await request<ProviderTestResult>(`/model-providers/${enc(id)}/test`, {
+      method: 'POST',
+      body: '{}',
+      signal: ctrl.signal,
+    });
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') {
+      return { ok: false, latencyMs: 8000, errorMessage: '超过 8s 未响应' };
+    }
+    throw e;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
 
 /* --------------------------------- 问答 SSE --------------------------------- */
 

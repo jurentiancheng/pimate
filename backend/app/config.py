@@ -193,6 +193,8 @@ class Settings:
     pg_schema: str = "agent_demo"
     # PG_DSN 为空时的本地库（SQLite WAL）；None = 默认 runtime_dir/murre.db
     sqlite_path: Path | None = None
+    # 模型供应商配置文件（docs/specs/09_model_providers.md §1）；None = runtime_dir/model_providers.json
+    providers_file: Path | None = None
 
     # 身份：local（Desktop/单机，uid 恒 "local"）/ gateway（网关透传 X-User-Id）
     auth_mode: str = "local"
@@ -273,6 +275,11 @@ class Settings:
         return self.runtime_dir / "mcp.json"
 
     @property
+    def providers_path(self) -> Path:
+        # 模型供应商配置（ProviderService 唯一事实源，0600）；env MURRE_MODEL_PROVIDERS 可覆盖
+        return self.providers_file or (self.runtime_dir / "model_providers.json")
+
+    @property
     def probe_agent_dir(self) -> Path:
         # 用于 `pi mcp list --json` 的探针 agent-dir（无会话时也能查状态）
         return self.agents_dir / "_mcp_probe"
@@ -345,6 +352,9 @@ class Settings:
             pg_dsn=_env("PG_DSN", ""),
             pg_schema=_env("PG_SCHEMA", "agent_demo"),
             sqlite_path=Path(_env("MURRE_DB")).expanduser() if _env("MURRE_DB") else None,
+            providers_file=Path(_env("MURRE_MODEL_PROVIDERS")).expanduser()
+            if _env("MURRE_MODEL_PROVIDERS")
+            else None,
             auth_mode=_env("AUTH_MODE", "local").strip().lower() or "local",
             gateway_hmac_secret=_env("GATEWAY_HMAC_SECRET", ""),
             write_user_ids=tuple(

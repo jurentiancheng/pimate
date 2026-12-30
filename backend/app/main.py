@@ -16,7 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from .api import chat, health, mcp, openapi, projects as projects_api, sessions, skills
+from .api import chat, health, mcp, openapi, projects as projects_api, providers as providers_api, sessions, skills
 from .api.deps import client_ip, hostname_of, is_trusted_source
 from .api.openapi import OpenApiLimiter
 from .config import Settings, get_settings
@@ -25,6 +25,7 @@ from .db_sqlite import SqliteDatabase
 from .errors import ApiError
 from .services.mcp import McpService
 from .services.projects import ProjectService
+from .services.providers import ProviderService
 from .services.sessions import SessionRegistry
 from .services.skills import SkillService
 
@@ -55,6 +56,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         else SqliteDatabase(settings.sqlite_path)
     )
     projects_svc = ProjectService(settings, db)
+    providers_svc = ProviderService(settings)
     registry = SessionRegistry(settings, skills_svc, mcp_svc, db, projects_svc)
 
     @contextlib.asynccontextmanager
@@ -101,6 +103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.registry = registry
     app.state.db = db
     app.state.projects = projects_svc
+    app.state.providers_svc = providers_svc
     app.state.openapi_limiter = OpenApiLimiter()
 
     # 请求面安全（docs/specs/02_architecture.md §3.3 / §4.3）：
@@ -149,6 +152,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         sessions.router,
         skills.router,
         mcp.router,
+        providers_api.router,
         chat.router,
     ):
         app.include_router(router, prefix=API_PREFIX)
@@ -208,6 +212,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "PATCH /api/mcp/servers/{name}",
                 "DEL  /api/mcp/servers/{name}",
                 "POST /api/mcp/servers/{name}/reconnect",
+                "GET  /api/model-providers",
+                "POST /api/model-providers",
+                "GET  /api/model-providers/presets",
+                "GET  /api/model-providers/{id}",
+                "PATCH /api/model-providers/{id}",
+                "DEL  /api/model-providers/{id}",
+                "POST /api/model-providers/{id}/default",
+                "POST /api/model-providers/{id}/test",
                 "POST /api/chat  (SSE)",
             ],
         }
