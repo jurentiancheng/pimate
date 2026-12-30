@@ -22,7 +22,9 @@ create table if not exists projects (
     description    text not null default '',
     created_at     timestamptz not null default now(),
     updated_at     timestamptz not null default now(),
-    archived_at    timestamptz
+    archived_at    timestamptz,
+    -- 迭代 11：绑定的本地项目目录（绝对路径）；NULL = 根在托管目录
+    source_dir     text
 );
 create index if not exists idx_projects_user on projects(user_id, updated_at desc);
 
@@ -114,6 +116,8 @@ class Database:
                     cur.execute("alter table sessions add column if not exists app_id text not null default 'demo'")
                     cur.execute("alter table sessions add column if not exists tenant_id text")
                 # projects 迁移（docs/requirements/01_product_framework.md §3.7）：先补可空列，回填默认项目，再加 NOT NULL + 外键
+                # 迭代 11：source_dir（docs/specs/11_app_sidebar.md §5.1）
+                cur.execute("alter table projects add column if not exists source_dir text")
                 cur.execute(
                     "select 1 from information_schema.columns"
                     " where table_schema = current_schema() and table_name = 'sessions' and column_name = 'project_id'"

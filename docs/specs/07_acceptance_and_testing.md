@@ -1,6 +1,6 @@
 ---
 title: 验收与测试基线（命令、判据、人工步骤）
-status: ✅ 基线 v1.3（2026-12-30 二轮：§2.2 的 I23/I25 补端到端证据、I18–I26 全 ✅；P0 全量实测数字见 docs/archive/43_p0_impl_report.md）
+status: ✅ 基线 v1.4（2026-12-30 迭代 11：增 §2.3 I27–I33 State；P0 全量实测数字见 docs/archive/43_p0_impl_report.md）
 date: 2026-12-30
 related: docs/specs/03_data_and_api_contract.md、docs/design/04_ui_ux_design.md §7（走查读数）、docs/specs/05_security_and_identity.md §8（安全负例）
 ---
@@ -81,6 +81,25 @@ State（2026-12-30 二轮更新）：**I18–I26 全部 ✅**。首轮 I23/I25 �
 | I26 | 关于与版本（四行一致、无检查更新） | 打包 App `/settings → 实例信息`；浏览器降级 | ✅ `App 0.1.0 / Electron 40.10.6 / 后端 1.0.0 / pi 1.8.0` 与 package.json、`process.versions`、`main.py:96`、`pi --version` 一致；页面无 `undefined`、无「检查更新」；浏览器下只剩 `后端/pi` 两行 |
 
 配套回归（2026-12-30 二轮，隔离栈 `PORT=8311` + sqlite + `/tmp/murre-e2e-rt`，未碰在跑的 :8000/:5173）：`e2e_chain.py` **27/27**、`accept_chain.py --store sqlite` **8/8**（A1–A8）、`gateway_accept.sh` **31/31**（G1–G9）；后端 `pytest` 145 passed、desktop `npm test` 11/11、frontend `typecheck` exit 0。
+
+### 2.3 迭代判据（v1.4）：迭代 11 App 侧栏改版 I27–I33
+
+需求 `docs/requirements/11_app_sidebar.md`、契约 `docs/specs/11_app_sidebar.md`、UI `docs/design/11_app_sidebar.md`（W23–W28）。
+实施报告：`docs/_inbox/2026-12-30_迭代11_App侧栏_实施报告.md`（§2 I27–I33 逐条、§3 W23–W28 读数、§4 偏差）。
+
+State（2026-12-30）：**I27–I33 全部 ✅**（隔离栈 8401 + mock 8897 + preview 4373；gateway 8402 / 4374；打包 App `/tmp/Murre.app` + `MURRE_E2E_PICK_DIR`）。
+
+| # | 判据 | 自动化 / 人工位置 | State（本次实跑） |
+|---|---|---|---|
+| I27 | local 无「本地模式」+ 身份块 0；gateway 仍显示 | 浏览器（local 8401 / gateway 8402）+ CDP | ✅ local `/projects`：`本地模式`=false、`.sidebar-identity`=0；gateway `/?uid=alice` → `/chat`：identity=1、`当前用户：alice` |
+| I28 | 两段布局 + 配置贴底 + ≥15 项目只滚工作区 | 浏览器量 rect/overflow | ✅ `sidebar-workspace`=1、`sidebar-config`=1（workspace 在前）、**configBottomGap=0px**、15 项时 `body.overflowY=auto` / `bodyScrolls=true` / `asideScrolls=false`、设置可点 |
+| I29 | 手风琴 + 行内 `+` + 未保存确认 + 空态 | 浏览器 + DocsPage 编辑态 | ✅ 展开/切项目只剩 1 个面板；`＋` → `POST /api/sessions` body `projectId=p_518b9ae5291a`、URL `/projects/<pid>/chat/<sid>`、首项 `新会话`；未保存 `confirm=false` → 0 POST、`confirm=true` → 发 POST；空项目 `还没有项目`、空会话 `当前项目还没有会话` |
+| I30 | 无下拉 / 无全局新会话；B/S 不变 | 浏览器 | ✅ local `aside select`=0、无「新会话」文本按钮、行内 `aria-label=在 <名> 新建会话`；gateway 无两段标题、有 `会话` + `+ 新会话`（1）、无文件夹按钮 |
+| I31 | Electron 选目录建项目（含负例） | 打包 App `MURRE_E2E_PICK_DIR` + CDP | ✅ `POST /api/projects {name:'ws-demo',sourceDir:'/tmp/ws-demo'}` → 201 回显、行出现并展开、`/files` 根 = `/tmp/ws-demo/hello.md`；负例：`CANCEL` → 0 请求、应用数据目录 → 400 红字 `不能选择应用数据目录`、vite preview/gateway 无文件夹按钮 |
+| I32 | 后端 `sourceDir` 契约（含负例） | `pytest tests/test_projects.py` 2 条 + `test_store_contract.py` + curl | ✅ 201 回显 `sourceDir`；旧调用 `sourceDir:null` 行为不变；`/tmp/ws-demo` 无 `AGENTS.md`/`docs`；9 条非法路径 + gateway 带 `sourceDir` 全 400 `PROJECT_DIR_INVALID`；`DELETE` 后 `/tmp/ws-demo` 仍在 |
+| I33 | 与 10 期数据区不混 | 打包 App + `window.murre.*` | ✅ 选目录前后 `workspace=default`、sidecar pid 不变（31424）；`listWorkspaces()`（default/demo）≠ 侧栏行（`ws-demo`）；切 `demo` 后侧栏空、切回 `default` 行恢复 |
+
+配套回归：`pytest` 147 passed（sqlite + PG）、`desktop npm test` 13/13、`frontend typecheck` 0 / `build` 通过 / `test:format` 3/3 / `test:identity` 5/5。e2e/accept/gateway_accept 本轮未重跑（改动集中在侧栏与项目表加可空列，后端全量 pytest 已覆盖）。
 
 ## 3. 人工步骤（1 次，浏览器）
 

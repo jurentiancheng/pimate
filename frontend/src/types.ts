@@ -62,6 +62,8 @@ export interface ProjectItem {
   description?: string;
   createdAt?: string;
   updatedAt?: string;
+  /** 迭代 11：绑定的本地项目目录（绝对路径）；没有绑定 = null */
+  sourceDir?: string | null;
 }
 
 /** 项目文件树节点；children 只在 kind === 'dir' 时有意义 */
@@ -139,6 +141,8 @@ export interface SessionSummary {
   sessionId: string;
   title: string;
   createdAt: string;
+  /** 所属项目（侧栏按 projectId 分组，迭代 11） */
+  projectId?: string | null;
   // 单机模式（未配 PG_DSN）后端只返回会话基础字段，这几个字段缺省
   updatedAt?: string;
   messageCount?: number;
@@ -251,6 +255,8 @@ export interface MurreBridge {
   restartSidecar?: () => Promise<unknown>;
   clearWorkspace?: () => Promise<{ cleared?: boolean; workspace?: string; error?: string }>;
   exportDiagnostics?: () => Promise<{ path?: string; canceled?: boolean; error?: string }>;
+  /** 迭代 11：选本地项目目录（只读型 IPC） */
+  pickDirectory?: () => Promise<{ canceled: boolean; path?: string; error?: string }>;
   /** 返回取消订阅函数 */
   onSidecarState?: (cb: (state: SidecarState) => void) => () => void;
 }

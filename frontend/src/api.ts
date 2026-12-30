@@ -128,7 +128,7 @@ export const listProjects = () => request<{ items?: ProjectItem[] } | ProjectIte
 export const getProject = (pid: string) =>
   request<ProjectItem | { item: ProjectItem }>(`/projects/${enc(pid)}`).then(unwrap);
 
-export const createProject = (payload: { name: string; description?: string }) =>
+export const createProject = (payload: { name: string; description?: string; sourceDir?: string }) =>
   request<ProjectItem | { item: ProjectItem }>('/projects', {
     method: 'POST',
     body: JSON.stringify(payload),

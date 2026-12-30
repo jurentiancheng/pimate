@@ -272,3 +272,83 @@ def test_docs_isolated_between_users(gw) -> None:
         f"/api/projects/{pid}/docs/私密.md", json={"content": "y"}, headers=BOB
     ).status_code == 404
     assert c.delete(f"/api/projects/{pid}/docs/私密.md", headers=BOB).status_code == 404
+
+
+# ---------------------------------------------------------------- 迭代 11：sourceDir（docs/specs/11_app_sidebar.md）
+@pytest.fixture()
+def local(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """local 形态：sourceDir 只在 local 允许。"""
+
+    async def fake_run_mcp_list(self: McpService, agent_dir: Path) -> dict[str, Any]:
+        return json.loads(json.dumps(FAKE_PROBE))
+
+    monkeypatch.setattr(McpService, "_run_mcp_list", fake_run_mcp_list)
+    cfg = Settings(
+        runtime_dir=tmp_path / "runtime",
+        driver="mock",
+        pi_bin=str(tmp_path / "no-such-pi"),
+        model_base_url="",
+        auth_mode="local",
+    )
+    cfg.ensure_dirs()
+    with TestClient(create_app(cfg), client=("127.0.0.1", 50000)) as c:
+        yield c, cfg
+
+
+def test_source_dir_bind_root_and_delete_keeps_user_dir(local, tmp_path: Path) -> None:
+    c, cfg = local
+    target = tmp_path / "ws-demo"
+    target.mkdir()
+    (target / "hello.md").write_text("hi")
+    resp = c.post("/api/projects", json={"name": "ws-demo", "sourceDir": str(target)})
+    assert resp.status_code == 201, resp.text
+    project = resp.json()
+    assert project["sourceDir"] == str(target)
+    pid = project["id"]
+    assert {p["id"]: p for p in c.get("/api/projects").json()["items"]}[pid]["sourceDir"] == str(target)
+    assert c.get(f"/api/projects/{pid}").json()["sourceDir"] == str(target)
+    # AGENTS.md 落托管目录，不写用户目录、不建 <sourceDir>/docs（A11-1）
+    managed = cfg.runtime_dir / "users" / "local" / "projects" / pid
+    assert (managed / "AGENTS.md").is_file()
+    assert not (target / "AGENTS.md").exists()
+    assert not (target / "docs").exists()
+    # 文件树根 = 用户目录；文档真写时落到 <sourceDir>/docs
+    assert [n["name"] for n in c.get(f"/api/projects/{pid}/files").json()["items"]] == ["hello.md"]
+    assert c.post(f"/api/projects/{pid}/docs", json={"name": "方案"}).status_code == 201
+    assert (target / "docs" / "方案.md").is_file()
+    # 旧调用（不带 sourceDir）行为不变
+    plain = c.post("/api/projects", json={"name": "普通"}).json()
+    assert plain["sourceDir"] is None
+    assert (cfg.runtime_dir / "users" / "local" / "projects" / plain["id"] / "AGENTS.md").is_file()
+    # 删除绑定项目：只删库行 + 托管目录，用户目录原样
+    assert c.delete(f"/api/projects/{pid}").status_code == 204
+    assert (target / "hello.md").is_file() and (target / "docs" / "方案.md").is_file()
+    assert not managed.exists()
+    assert all(p["id"] != pid for p in c.get("/api/projects").json()["items"])
+
+
+def test_source_dir_validation_and_gateway_rejects(local, gw, tmp_path: Path) -> None:
+    c, cfg = local
+    target = tmp_path / "ws-demo"
+    target.mkdir()
+    (target / "file.md").write_text("x")
+    assert c.post("/api/projects", json={"name": "a", "sourceDir": str(target)}).status_code == 201
+    for bad in (
+        str(target),  # 已绑定
+        "/",  # 文件系统根
+        "../x",  # 相对
+        "",  # 空
+        str(tmp_path / "nope"),  # 不存在
+        str(target / "file.md"),  # 文件不是目录
+        str(cfg.runtime_dir),  # 应用数据目录
+        str(cfg.runtime_dir / "users" / "local"),  # 应用数据目录子目录
+        str(Path.home()),  # 家目录本身
+    ):
+        r = c.post("/api/projects", json={"name": "b", "sourceDir": bad})
+        assert r.status_code == 400, f"{bad!r} → {r.status_code} {r.text}"
+        assert r.json()["error"]["code"] == "PROJECT_DIR_INVALID"
+    g, _ = gw
+    free = tmp_path / "ws-gw"
+    free.mkdir()
+    r = g.post("/api/projects", json={"name": "b", "sourceDir": str(free)}, headers=ALICE)
+    assert r.status_code == 400 and r.json()["error"]["code"] == "PROJECT_DIR_INVALID"

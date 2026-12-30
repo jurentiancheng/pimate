@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld('murre', {
   restartSidecar: () => ipcRenderer.invoke('murre:restart-sidecar'),
   clearWorkspace: () => ipcRenderer.invoke('murre:clear-workspace'),
   exportDiagnostics: () => ipcRenderer.invoke('murre:export-diagnostics'),
+  // 迭代 11（docs/specs/11_app_sidebar.md §1）：选本地项目目录（只读型 IPC）
+  pickDirectory: () => ipcRenderer.invoke('murre:pick-directory'),
   onSidecarState: (cb) => {
     const handler = (_event, payload) => cb(payload);
     ipcRenderer.on('murre:sidecar-state', handler);

@@ -16,6 +16,8 @@ class SessionCreateRequest(BaseModel):
 class ProjectCreateRequest(BaseModel):
     name: str
     description: str = ""
+    # 迭代 11：绑定本地目录（docs/specs/11_app_sidebar.md §3.1）；仅 local 形态接受
+    sourceDir: str | None = None
 
 
 class ProjectPatchRequest(BaseModel):

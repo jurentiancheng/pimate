@@ -27,6 +27,7 @@
       "sidecar.js",
       "logfile.js",
       "diagnostics.js",
+      "pickdir.js",
       "prompt.html",
       "package.json"
     ],

@@ -7,13 +7,14 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import secrets
 import shutil
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 from ..config import Settings
 from ..errors import ApiError
@@ -49,10 +50,13 @@ class Project:
     created_at: datetime
     updated_at: datetime
     root: Path
+    managed_dir: Path
+    source_dir: str | None = None
 
     @property
     def instructions_path(self) -> Path:
-        return self.root / "AGENTS.md"
+        # 绑定目录的项目不往用户目录写生成的 AGENTS.md（docs/specs/11_app_sidebar.md §5.2 / A11-1）
+        return (self.managed_dir if self.source_dir else self.root) / "AGENTS.md"
 
     @property
     def docs_dir(self) -> Path:
@@ -70,6 +74,34 @@ def validate_project_name(raw: str | None) -> str:
     if len(name) > NAME_MAX:
         raise ApiError("PROJECT_NAME_INVALID", f"项目名称最长 {NAME_MAX} 字")
     return name
+
+
+def validate_source_dir(settings: Settings, raw: str, existing: Iterable[str] = ()) -> str:
+    """绑定本地目录的校验（docs/specs/11_app_sidebar.md §4）。
+
+    返回用户原始串（不规范化展示）；比较与判应用目录一律按 realpath。不满足一律 400 `PROJECT_DIR_INVALID`。
+    """
+    if settings.auth_mode != "local":
+        raise ApiError("PROJECT_DIR_INVALID", "只能在本地模式绑定目录")
+    value = (raw or "").strip()
+    if not value.startswith("/"):
+        raise ApiError("PROJECT_DIR_INVALID", "目录必须是绝对路径")
+    real = Path(os.path.realpath(value))
+    if not real.is_dir():
+        raise ApiError("PROJECT_DIR_INVALID", f"目录不存在或不是目录：{value}")
+    if real == Path(real.anchor):
+        raise ApiError("PROJECT_DIR_INVALID", "不能选择文件系统根目录")
+    if real == Path(os.path.realpath(Path.home())):
+        raise ApiError("PROJECT_DIR_INVALID", "请选择家目录下的子目录")
+    blocked = [Path(os.path.realpath(settings.runtime_dir))]
+    if settings.sqlite_path is not None:
+        blocked.append(Path(os.path.realpath(Path(settings.sqlite_path).parent)))
+    for base in blocked:
+        if real == base or base in real.parents:
+            raise ApiError("PROJECT_DIR_INVALID", "不能选择应用数据目录")
+    if any(real == Path(os.path.realpath(p)) for p in existing if p):
+        raise ApiError("PROJECT_DIR_INVALID", "该目录已绑定到其它项目")
+    return value
 
 
 def validate_doc_name(raw: str | None) -> str:
@@ -93,7 +125,8 @@ class ProjectService:
     def _project(self, row: dict[str, Any]) -> Project:
         uid = str(row["user_id"])
         pid = str(row["id"])
-        root = self.settings.user_runtime(uid).projects_dir / pid
+        managed = self.settings.user_runtime(uid).projects_dir / pid
+        source_dir = row.get("source_dir") or None
         return Project(
             id=pid,
             user_id=uid,
@@ -101,7 +134,9 @@ class ProjectService:
             description=str(row.get("description") or ""),
             created_at=row["created_at"],
             updated_at=row["updated_at"],
-            root=root,
+            root=Path(source_dir) if source_dir else managed,
+            managed_dir=managed,
+            source_dir=source_dir,
         )
 
     @staticmethod
@@ -112,12 +147,13 @@ class ProjectService:
             "description": project.description,
             "createdAt": project.created_at.isoformat(),
             "updatedAt": project.updated_at.isoformat(),
+            "sourceDir": project.source_dir,
         }
 
     # ---------------------------------------------------------------- 查询
     async def list(self, user_id: str) -> list[Project]:
         rows = await self.db.fetchall(
-            "select id, user_id, name, description, created_at, updated_at from projects"
+            "select id, user_id, name, description, created_at, updated_at, source_dir from projects"
             " where user_id = %s and archived_at is null order by updated_at desc",
             (user_id,),
         )
@@ -128,7 +164,7 @@ class ProjectService:
             # 非法 id 不进 SQL，也统一按「不存在」处理（不泄露格式细节）
             raise ApiError("PROJECT_NOT_FOUND", f"项目不存在：{project_id}")
         row = await self.db.fetchone(
-            "select id, user_id, name, description, created_at, updated_at from projects"
+            "select id, user_id, name, description, created_at, updated_at, source_dir from projects"
             " where id = %s and user_id = %s and archived_at is null",
             (project_id, user_id),
         )
@@ -137,11 +173,17 @@ class ProjectService:
         return self._project(row)
 
     # ---------------------------------------------------------------- 写入
-    async def create(self, user_id: str, name: str, description: str = "") -> Project:
+    async def create(
+        self, user_id: str, name: str, description: str = "", source_dir: str | None = None
+    ) -> Project:
         pid = "p_" + secrets.token_hex(6)
+        bound: str | None = None
+        if source_dir is not None:
+            rows = await self.db.fetchall("select source_dir from projects where source_dir is not null")
+            bound = validate_source_dir(self.settings, source_dir, [r["source_dir"] for r in rows])
         await self.db.execute(
-            "insert into projects (id, user_id, name, description) values (%s, %s, %s, %s)",
-            (pid, user_id, validate_project_name(name), (description or "")[:DESCRIPTION_MAX]),
+            "insert into projects (id, user_id, name, description, source_dir) values (%s, %s, %s, %s, %s)",
+            (pid, user_id, validate_project_name(name), (description or "")[:DESCRIPTION_MAX], bound),
         )
         project = await self.get(user_id, pid)
         self._ensure_dirs(project)
@@ -168,13 +210,14 @@ class ProjectService:
         project = await self.get(user_id, project_id)  # 404 卡住越权
         # sessions.project_id 上的 FK 是 on delete cascade（两个 store 都建了），会话/消息/运行随项目删
         await self.db.execute("delete from projects where id = %s and user_id = %s", (project_id, user_id))
-        shutil.rmtree(project.root, ignore_errors=True)
+        # 绑定目录的项目只删托管目录，**绝不**删用户的 sourceDir（docs/specs/11_app_sidebar.md §5.4）
+        shutil.rmtree(project.managed_dir if project.source_dir else project.root, ignore_errors=True)
 
     async def ensure_default(self, user_id: str) -> Project:
         """没有指定项目时的兜底「未归类」（docs/requirements/01_product_framework.md §3.8）：id 由 uid 派生，重复调用不会重复建。"""
         pid = default_project_id(user_id)
         row = await self.db.fetchone(
-            "select id, user_id, name, description, created_at, updated_at from projects where id = %s",
+            "select id, user_id, name, description, created_at, updated_at, source_dir from projects where id = %s",
             (pid,),
         )
         if row is None:
@@ -193,9 +236,10 @@ class ProjectService:
 
     # ---------------------------------------------------------------- 磁盘
     def _ensure_dirs(self, project: Project) -> None:
-        project.root.mkdir(parents=True, exist_ok=True)
-        project.docs_dir.mkdir(parents=True, exist_ok=True)
-        for d in (project.root, project.docs_dir):
+        # 绑定目录的项目只建托管目录（AGENTS.md 落这里），不碰用户的 sourceDir / 不建 <sourceDir>/docs（A11-1）
+        targets = (project.managed_dir,) if project.source_dir else (project.root, project.docs_dir)
+        for d in targets:
+            d.mkdir(parents=True, exist_ok=True)
             try:
                 d.chmod(0o700)
             except OSError:
@@ -281,6 +325,8 @@ class ProjectService:
 
     def docs(self, project: Project) -> list[dict[str, Any]]:
         self._ensure_dirs(project)
+        if not project.docs_dir.is_dir():
+            return []
         return [
             {"name": p.name}
             for p in sorted(project.docs_dir.iterdir(), key=lambda p: p.name.lower())
@@ -305,6 +351,7 @@ class ProjectService:
         if path.exists():
             raise ApiError("DOC_EXISTS", f"文档已存在：{path.name}")
         self._ensure_dirs(project)
+        path.parent.mkdir(parents=True, exist_ok=True)  # 绑定目录项目的 docs/ 只在真的写文档时才建（A11-1）
         path.write_text(content or "", encoding="utf-8")
         path.chmod(0o600)
         return {"name": path.name}

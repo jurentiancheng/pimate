@@ -1,7 +1,7 @@
 ---
 title: P0 UI/UE 设计：B/S 基本产品形态（项目 → 会话 → 文档 / 文件）
-status: ✅ 基线 v1.4（**总纲**：v1.2 模型供应商 UI → `docs/design/09_model_providers.md`、v1.3 Desktop 第一期 UI → `docs/design/10_desktop_packaging.md`；本文件只留 UI 基础与通用约定 + 迭代索引）
-version: v1.4
+status: ✅ 基线 v1.5（**总纲**：v1.2→design/09、v1.3→design/10；迭代 11（local 侧栏改版）→ `docs/design/11_app_sidebar.md`，本文件 §1.2 对 local 加指针）
+version: v1.5
 date: 2026-12-30
 branch: liuxuan/dual-form（PR #5 已合并到工作区 HEAD ed89a7e）
 related: `docs/archive/2026-12-29_布局交互调整_方案.md`、`docs/requirements/01_product_framework.md`（v1.8 §3.5、§3.9、§九 迭代索引）、`docs/specs/03_data_and_api_contract.md`（v1.3）、`docs/design/09_model_providers.md`、`docs/design/10_desktop_packaging.md`、`docs/specs/09_model_providers.md`（v1.1）、`docs/specs/10_desktop_packaging.md`（v1.2）
@@ -34,6 +34,7 @@ owner 决定: Q1–Q5 全按 Atlas 推荐（终端/编程不进 P0；uid 维持�
 |---|---|---|---|---|---|
 | 09 | 模型供应商（v1.2） | `docs/design/09_model_providers.md` | `docs/requirements/09_model_providers.md` | `docs/specs/09_model_providers.md` | ✅ 已实施 |
 | 10 | Desktop 第一期（v1.3） | `docs/design/10_desktop_packaging.md` | `docs/requirements/10_desktop_packaging.md` | `docs/specs/10_desktop_packaging.md` | ✅ 已实施 |
+| 11 | App 侧栏改版（local，新分册 v1.0） | `docs/design/11_app_sidebar.md` | `docs/requirements/11_app_sidebar.md` | `docs/specs/11_app_sidebar.md` | ❄ 计划 |
 
 **旧 04 节号 → 现在在哪**（源码注释与报告里的旧引用照此对照；**节号沿用不变**，只是换了文件）：
 
@@ -115,6 +116,8 @@ owner 决定: Q1–Q5 全按 Atlas 推荐（终端/编程不进 P0；uid 维持�
 > D-12–D-19（v1.2 模型供应商）见 `docs/design/09_model_providers.md` §1.1（含 v1.2 决策口径）；D-20–D-28（v1.3 Desktop 第一期）见 `docs/design/10_desktop_packaging.md` §1.1。
 
 ### 1.2 侧栏（`App.tsx` 内，拆为 `components/Sidebar.tsx` 亦可）
+
+> **迭代 11 起：`local` 形态侧栏改为两段（工作区 / 配置），以 `docs/design/11_app_sidebar.md` 为准**（D-29–D-37：local 不渲染身份行/「本地模式」、删项目下拉与全局 `+ 新会话`、项目行 `+` 建会话、工作区头部文件夹图标选本地目录）。本节余下内容对 **B/S（gateway）仍然成立**；D-6（侧栏项目选择器）在 local 已被 D-30 取代。
 
 **两态**：展开（248px，默认）/ 折叠（56px 图标轨，D-8）。状态写 `localStorage['murre.sidebarCollapsed']`（缺省 `'0'`）；折叠按钮在品牌行右端（`.sidebar-toggle`，`aria-label` / `title` = `折叠侧栏` / `展开侧栏`，`aria-expanded={!collapsed}`）；`<768px` 走现有抽屉（`nav-open` + `.scrim`），折叠按钮不渲染。
 
@@ -758,3 +761,4 @@ tab 内容：
 | 2026-12-29 | v1.0.1 | 按 `docs/conventions.md` 对齐：frontmatter 引用改仓库根相对路径；补变更记录节 |
 | 2026-12-29 | v1.1 | 布局与交互调整（owner 5 条，方案 `docs/archive/2026-12-29_布局交互调整_方案.md` R1–R5 / Q1–Q5 按推荐）：§0 两形态视图；§1 shell 三图（形态 1 / B/S / 折叠 56px）；§1.1 新增 D-7–D-11；§1.2 侧栏两态 + 会话面板合并头行 + 全局 `+ 新会话`；§1.4 B/S 路由与旧路径重定向；§2.2 单列删轨迹、两形态差异表、「存为文档」仅形态 1；§2.3/2.4/2.6 标注仅形态 1；§3.1b 文件级 delta；§3.2 Sidebar / ChatPage 属性表；§3.3 CSS 增删；§4.2 56px 折叠与单列；§5 状态矩阵补 B/S 行；§6 F1–F9；§7 判据拆 7.1（V1–V10b）/ 7.2（W1–W10），V7 轨迹卡作废、V1 `select` 计数按形态拆；§8 H7 修订 + H9–H13；§9 补 4 条 v1.1 风险 |
 | 2026-12-30 | v1.4 | 拆分为总纲：v1.2 模型供应商 UI → `docs/design/09_model_providers.md`、v1.3 Desktop 第一期 UI → `docs/design/10_desktop_packaging.md`（同号分册）；新增「迭代 UI 索引」+ 旧 04 节号 → 新位置映射表；§1.1 的 D-12–D-28、§1.3 优先级 0、§1.5、§2.5.1–2.5.3、§2.7、§3.1c/d、§3.2 的 v1.2/v1.3 组件、§3.3/§4.2/§5 的 v1.2·v1.3 行、§7.3/7.4、§8 H14–H22、§9 的 v1.2·v1.3 条、§10 的 v1.2.x·v1.3 行全部迁出，原位留指针 |
+| 2026-12-30 | v1.5 | 迭代 11（local 侧栏改版）指针：顶部迭代 UI 索引加 11 行；§1.2 顶部加「local 以 `design/11` 为准（B/S 仍按本节）」；正文未改 |
