@@ -21,13 +21,7 @@ import type {
   SkillItem,
 } from './types';
 
-declare global {
-  interface Window {
-    murre?: { apiBase?: string };
-  }
-}
-
-/** Electron preload 注入的 sidecar 地址优先；否则 VITE_API_BASE → 空串走同源 */
+/** Electron preload 注入的 sidecar 地址优先；否则 VITE_API_BASE → 空串走同源（Window.murre 类型见 types.ts） */
 const injectedBase = (typeof window === 'undefined' ? '' : (window.murre?.apiBase ?? '')).trim();
 const envBase = (import.meta.env.VITE_API_BASE ?? '').trim();
 /** 空字符串 = 走 vite dev proxy（见 vite.config.ts） */

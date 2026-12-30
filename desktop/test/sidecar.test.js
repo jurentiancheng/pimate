@@ -4,7 +4,15 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { parseReadyLine, workspaceEnv, resolveSidecar, startSidecar, stopSidecar } = require('../sidecar');
+const {
+  parseReadyLine,
+  workspaceEnv,
+  resolveSidecar,
+  isValidWorkspaceId,
+  listWorkspaces,
+  startSidecar,
+  stopSidecar,
+} = require('../sidecar');
 
 test('parseReadyLine', () => {
   assert.strictEqual(parseReadyLine('MURRE_READY {"port":43210}'), 43210);
@@ -32,6 +40,44 @@ test('resolveSidecar prefers MURRE_SIDECAR, falls back to app.server', () => {
   assert.strictEqual(fb.cmd, 'python3');
   assert.deepStrictEqual(fb.args, ['-m', 'app.server', '--port', '0']);
   assert.strictEqual(fb.cwd, path.join(tmp, 'backend'));
+});
+
+test('resolveSidecar packaged prefers resourcesPath/bin and refuses repo fallback', () => {
+  const resources = fs.mkdtempSync(path.join(os.tmpdir(), 'murre-res-'));
+  const bin = path.join(resources, 'bin');
+  fs.mkdirSync(bin);
+  const exe = path.join(bin, 'murre-server');
+  fs.writeFileSync(exe, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  // 仓库里有 dist/murre-server 也不该在打包态被选中
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'murre-repo-'));
+  fs.writeFileSync(path.join(repo, 'dist-murre-server'), '');
+  fs.mkdirSync(path.join(repo, 'dist'));
+  fs.writeFileSync(path.join(repo, 'dist', 'murre-server'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+
+  const spec = resolveSidecar(repo, {}, { packaged: true, resourcesPath: resources });
+  assert.strictEqual(spec.cmd, exe);
+  assert.throws(
+    () => resolveSidecar(repo, {}, { packaged: true, resourcesPath: path.join(resources, 'nowhere') }),
+    /找不到 sidecar/,
+  );
+  // 开发态仍认仓库 dist/
+  assert.strictEqual(resolveSidecar(repo, {}).cmd, path.join(repo, 'dist', 'murre-server'));
+});
+
+test('isValidWorkspaceId + listWorkspaces', () => {
+  assert.strictEqual(isValidWorkspaceId('default'), true);
+  assert.strictEqual(isValidWorkspaceId('demo-2.x'), true);
+  assert.strictEqual(isValidWorkspaceId('../x'), false);
+  assert.strictEqual(isValidWorkspaceId('Demo'), false);
+  assert.strictEqual(isValidWorkspaceId(''), false);
+
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'murre-wslist-'));
+  fs.mkdirSync(path.join(userData, 'workspaces', 'work'), { recursive: true });
+  fs.mkdirSync(path.join(userData, 'workspaces', 'default'), { recursive: true });
+  fs.mkdirSync(path.join(userData, 'workspaces', 'Bad Id'), { recursive: true });
+  fs.writeFileSync(path.join(userData, 'workspaces', 'stray.txt'), '');
+  assert.deepStrictEqual(listWorkspaces(userData), ['default', 'work']);
+  assert.deepStrictEqual(listWorkspaces(path.join(userData, 'missing')), []);
 });
 
 test('handshake + SIGTERM stop on real child', async () => {

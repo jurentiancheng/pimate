@@ -3,7 +3,7 @@ title: 模型供应商契约：设置页管理（内置预设 + 自定义）+ �
 status: ✅ 已实施 v1.1（代码：`backend/app/services/providers.py`、`backend/app/api/providers.py`；实施报告 docs/_inbox/2026-12-30_模型供应商_实施报告.md）
 version: v1.1
 date: 2026-12-30
-related: docs/requirements/01_product_framework.md §九（需求整理 + Q6–Q10）、docs/specs/03_data_and_api_contract.md、docs/specs/05_security_and_identity.md、docs/design/04_ui_ux_design.md §2.5、backend/app/config.py、backend/app/pi/session.py
+related: docs/requirements/09_model_providers.md（原 01 §九；需求整理 + Q6–Q10）、docs/specs/03_data_and_api_contract.md、docs/specs/05_security_and_identity.md、docs/design/09_model_providers.md（UI；原 04 §2.5.1/§2.5.2）、backend/app/config.py、backend/app/pi/session.py
 scope: 契约 + 实施状态（owner 已拍板 Q6–Q10 全选 A；I11–I17 实跑数字见实施报告）
 ---
 
@@ -170,13 +170,13 @@ resolve_model(settings) →
 | 改 | `docs/specs/03_data_and_api_contract.md` | §2 端点表加 `/api/model-providers*`、§5 加四个错误码、§6 前端类型 |
 | 改 | `docs/specs/06_deploy_and_ops.md` | env 表补 `MURRE_MODEL_PROVIDERS`；备份清单加 `runtime/model_providers.json` |
 | 改 | `docs/specs/07_acceptance_and_testing.md` | 命令与 I11–I17 判据 |
-| 改 | `docs/design/04_ui_ux_design.md` | 见 §9（Pixel 主写） |
+| 改 | `docs/design/09_model_providers.md`（原 04 的 §2.5.1/§2.5.2/§7.3） | 见 §9（UI 已拆为同号分册） |
 | 不动 | `openapi.py`（`/openapi/v1`） | 本期不开放供应商管理给外部系统（写 Key 的接口不进开放 API） |
 | 不动 | `db.py` / `db_sqlite.py` | 不建表、不改列 |
 
 ---
 
-## 8. 未决问题（与 `docs/requirements/01_product_framework.md` §9.6 同一组，这里给影响差异）
+## 8. 未决问题（与 `docs/requirements/09_model_providers.md` §9.6 同一组，这里给影响差异）
 
 | # | 问题 | A（推荐） | B（备选） | 选 A 时本契约 §几 直接落地 | 选 B 时多出的活 |
 |---|---|---|---|---|---|
@@ -195,7 +195,7 @@ resolve_model(settings) →
 
 ---
 
-## 9. `docs/design/04_ui_ux_design.md` 需要 Pixel 改哪些节（本迭代不动 04）
+## 9. UI 设计落点（同号分册 `docs/design/09_model_providers.md`；原为 04 的 §2.5.1/§2.5.2/§7.3，2026-12-30 拆出）
 
 | 节 | 要改成什么 |
 |---|---|

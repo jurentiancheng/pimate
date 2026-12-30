@@ -1,0 +1,31 @@
+<!doctype html>
+<!-- 原生输入框（Electron 没有 prompt API）：提交后跳 murre-prompt:<值>，主进程 main.js 拦下取值 -->
+<meta charset="utf-8" />
+<title>新建工作区</title>
+<style>
+  body { font: 13px -apple-system, BlinkMacSystemFont, sans-serif; margin: 16px; }
+  label { display: block; }
+  input { width: 100%; box-sizing: border-box; padding: 6px 8px; font: inherit; margin-top: 6px; }
+  .foot { margin-top: 14px; text-align: right; }
+  button { font: inherit; padding: 4px 16px; margin-left: 8px; }
+</style>
+<form id="f">
+  <label>
+    工作区标识
+    <input id="v" autofocus placeholder="小写字母/数字/-_.，首位是字母或数字" />
+  </label>
+  <div class="foot">
+    <button type="button" id="c">取消</button>
+    <button type="submit" id="ok">创建</button>
+  </div>
+</form>
+<script>
+  const value = document.getElementById('v');
+  document.getElementById('f').addEventListener('submit', (e) => {
+    e.preventDefault();
+    location.href = 'murre-prompt:' + encodeURIComponent(value.value);
+  });
+  document.getElementById('c').addEventListener('click', () => {
+    location.href = 'murre-prompt:';
+  });
+</script>

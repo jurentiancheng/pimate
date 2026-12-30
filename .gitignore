@@ -24,6 +24,9 @@ node_modules/
 
 # sidecar 打包产物（scripts/build_sidecar.sh 输出到 dist/）
 /dist/
+# 桌面打包产物与运行时依赖（desktop/scripts/prepare-runtime.sh 产出 .build/runtime）
+/desktop/dist/
+/desktop/.build/
 
 # 验收脚本产物（docs/acceptance/e2e 下的 accept-*.log；截图 .png 仍跟踪、入库当证据）
 docs/acceptance/e2e/**/*.log

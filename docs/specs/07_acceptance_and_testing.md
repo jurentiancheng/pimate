@@ -1,6 +1,6 @@
 ---
 title: 验收与测试基线（命令、判据、人工步骤）
-status: ✅ 基线 v1.1（2026-12-30：增 §2.1 模型供应商迭代判据 I11–I17 与本次 State；P0 全量实测数字见 docs/archive/43_p0_impl_report.md）
+status: ✅ 基线 v1.3（2026-12-30 二轮：§2.2 的 I23/I25 补端到端证据、I18–I26 全 ✅；P0 全量实测数字见 docs/archive/43_p0_impl_report.md）
 date: 2026-12-30
 related: docs/specs/03_data_and_api_contract.md、docs/design/04_ui_ux_design.md §7（走查读数）、docs/specs/05_security_and_identity.md §8（安全负例）
 ---
@@ -46,7 +46,7 @@ related: docs/specs/03_data_and_api_contract.md、docs/design/04_ui_ux_design.md
 
 ### 2.1 迭代判据（v1.1）：模型供应商 I11–I17
 
-契约 `docs/specs/09_model_providers.md`；需求 `docs/requirements/01_product_framework.md` §九；走查读数 `docs/design/04_ui_ux_design.md` §7.3（W11–W16）。
+契约 `docs/specs/09_model_providers.md`；需求 `docs/requirements/09_model_providers.md`（原 01 §九）；走查读数 `docs/design/09_model_providers.md` §7.3（W11–W16；原 04 §7.3）。
 自动化位置：`backend/tests/test_providers.py`（22 条）+ 隔离实例脚本（本地假厂商 401/200 两个 stub，走真实 HTTP）+ 浏览器走查。
 
 State（2026-12-30，`docs/_inbox/2026-12-30_模型供应商_实施报告.md` §0/§3）：I11–I17 全部 ✅。
@@ -60,6 +60,27 @@ State（2026-12-30，`docs/_inbox/2026-12-30_模型供应商_实施报告.md` §
 | I15 | 无配置文件时同现状 | `test_providers.py::test_env_fallback_when_no_providers_file` + 全量 pytest | ✅ `source="default"` / `PI_MODEL_*` 时 `source="env"`；pytest 145 passed（原 123 条未改） |
 | I16 | 非写 403 / 无身份 401 | `test_providers.py::test_gateway_write_permissions` + 隔离实例 | ✅ charlie 4/4 403 `FORBIDDEN`；无身份 4/4 401 `UNAUTHORIZED` |
 | I17 | 无明文 Key + 0600 | 隔离实例 + `runtime/` 日志扫描 | ✅ `0o600`；diff/响应/日志无明文 Key |
+
+### 2.2 迭代判据（v1.2）：Desktop 第一期 I18–I26
+
+契约 `docs/specs/10_desktop_packaging.md` v1.1；需求 `docs/requirements/10_desktop_packaging.md`（原 01 §十）；走查读数 `docs/design/10_desktop_packaging.md` §7.4（W17–W22；原 04 §7.4）。
+实施报告：`docs/_inbox/2026-12-30_Desktop第一期_实施报告.md`（§3 逐条证据、§5 偏差）。
+
+State（2026-12-30 二轮更新）：**I18–I26 全部 ✅**。首轮 I23/I25 因原生确认框无法自动点击只到单测级；二轮在打包 App 上加了测试钩子（`MURRE_E2E` + `MURRE_E2E_DIALOG_REPLIES`，`desktop/main.js:345-352`、`:514-524`）跑通端到端，证据见报告 §8。
+
+| # | 判据 | 自动化 / 人工位置 | State（本次实跑） |
+|---|---|---|---|
+| I18 | 首启引导（local 才弹、可跳过、走完变 provider、gateway 不弹） | 浏览器（`vite preview` :4273 + 自建 local 后端 :8100）+ 打包 App（`--remote-debugging-port` + CDP） | ✅ 标题 `先配一个模型`、`.preset-card`=4、`.modal select`=0、三个按钮齐；跳过写 `'skipped'` 后刷新不再弹；点「测试」请求序 `POST /api/model-providers` → `/{id}/test`（D-21）→ `HTTP 401`；`保存并设为默认` 后 `model.source=provider`、标记 `'1'`；负例：已配真实模型不弹、`AUTH_MODE=gateway` 不弹且无标记 |
+| I19 | 安装包产物（dmg+zip、`.app` 脱离仓库可启动、未签名） | `npm --prefix desktop run dist` → `cp -R … /tmp` 启动 | ✅ `Murre-0.1.0-arm64.dmg` 192MB / `-mac.zip` 194MB；`.app` 587MB；`Resources/{app.asar,web,bin/{murre-server,node,pi,pi-cli}}` 齐；`codesign -dv` 只有 `adhoc`（Authority 0 条）；`/tmp/Murre.app` 启动后 `MURRE_READY` + `renderer apiBase=` |
+| I20 | 打包后路径解析（`Resources/bin/murre-server`、`PI_BIN`、`pi.installed`） | 打包 App 内 `curl /api/health` + 日志 | ✅ `sidecar=/private/tmp/Murre.app/Contents/Resources/bin/murre-server`；`pi.installed=true`、`path=…/bin/pi-cli`、`effectiveDriver=live`。负例：`mv bin/pi-cli` 后照常启动、`pi.installed=false`，但该工作区无真实模型 → 回落 mock（未构造出 `MODEL_UNAVAILABLE`，见报告 §5-5） |
+| I21 | 崩溃恢复（退避 ≤2 次 + 失败横幅 + 重试） | 打包 App 内 `kill -9` sidecar ×3 | ✅ `attempt=1/2` 各带新端口；第 3 次 `sidecar failed after 2 restarts` → 横幅 `服务已停止` + `重试`（无关闭按钮）；点 `重试` 后新端口 56350 起来、横幅消失 |
+| I22 | 日志落盘与轮转 | `<userData>/logs/{main,sidecar}.log` + `node --test desktop/test/*.test.js` | ✅ main 4 行 / sidecar 5 行（workspace、端口、exited）；轮转单测 3/3（>5MiB、`.1/.2`、≤3 个文件） |
+| I23 | 诊断包内容（无 Key/MCP 配置） | `desktop/test/diagnostics.test.js`；打包 App 内 `MURRE_E2E=export MURRE_E2E_DIALOG_REPLIES=1` | ✅ 端到端：生成 `diagnostics/murre-diag-20261230-150358.tar.gz`，`tar -tzf` 恰为 `meta.json/health.json/logs/{main,sidecar}.log`；解包 grep `model_providers`=0、`mcp.json`=0、`users/`=0、`sk-`=0；`meta.json` 含 `backendVersion 1.0.0 / piVersion 1.8.0` |
+| I24 | 工作区最小闭环（列出/新建/切换/非法 id） | 打包 App 内 `window.murre.*`（CDP） | ✅ `listWorkspaces` 返回 `current=demo` + items；`createWorkspace('demo')` → 新端口 54601、`workspaces/demo/db/app.db`、`window.murre.workspace=demo`；空工作区重弹引导；`../x` → 报错且工作区不变 |
+| I25 | 清空当前工作区（确认框 + 删目录 + logs 保留 + 标记清空） | 打包 App 内 `MURRE_E2E=clear` + `MURRE_E2E_DIALOG_REPLIES=0/1` | ✅ 端到端：取消（reply=0）→ `{"cleared":false}`、项目 `p_9b03bf3d002e` 仍在、`app.db` 未变；确认（reply=1）→ `workspace default cleared`、`GET /api/projects` 为 `[]`、`app.db` 重新生成；`logs/` 与 `diagnostics/` 均在 |
+| I26 | 关于与版本（四行一致、无检查更新） | 打包 App `/settings → 实例信息`；浏览器降级 | ✅ `App 0.1.0 / Electron 40.10.6 / 后端 1.0.0 / pi 1.8.0` 与 package.json、`process.versions`、`main.py:96`、`pi --version` 一致；页面无 `undefined`、无「检查更新」；浏览器下只剩 `后端/pi` 两行 |
+
+配套回归（2026-12-30 二轮，隔离栈 `PORT=8311` + sqlite + `/tmp/murre-e2e-rt`，未碰在跑的 :8000/:5173）：`e2e_chain.py` **27/27**、`accept_chain.py --store sqlite` **8/8**（A1–A8）、`gateway_accept.sh` **31/31**（G1–G9）；后端 `pytest` 145 passed、desktop `npm test` 11/11、frontend `typecheck` exit 0。
 
 ## 3. 人工步骤（1 次，浏览器）
 

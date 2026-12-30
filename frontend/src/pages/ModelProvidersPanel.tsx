@@ -3,17 +3,10 @@ import * as api from '../api';
 import { Badge, Empty, Notice, Spinner, Toggle } from '../components/ui';
 import { PlusIcon, RefreshIcon, TrashIcon } from '../components/icons';
 import ProviderFormModal, { type ProviderFormValue } from '../components/ProviderFormModal';
+import { redactProviderError as redact } from '../format';
 import type { ModelProvider, ModelProvidersResponse, ProviderPreset, ProviderTestResult } from '../types';
 
 const apiLabel = (value: string) => (value === 'anthropic-messages' ? 'anthropic' : 'openai');
-
-/** 失败信息渲染前再脱敏一次（双保险；后端已过 redact） */
-const redact = (text: string) =>
-  text
-    .replace(/sk-[A-Za-z0-9_-]{6,}/g, 'sk-***')
-    .replace(/(Bearer\s+)[A-Za-z0-9._-]{12,}/g, '$1***')
-    .replace(/(PI_API_KEY\s*[=:]\s*)\S+/g, '$1***')
-    .slice(0, 120);
 
 /** 「模型供应商」tab（docs/design/04_ui_ux_design.md §2.5.1）：实例级配置，接口契约 docs/specs/09_model_providers.md */
 export default function ModelProvidersPanel({ readOnly = false }: { readOnly?: boolean }) {

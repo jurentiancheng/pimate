@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Navigate, Route, Routes, useMatch, useNavigate, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Navigate, Route, Routes, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom';
 import * as api from './api';
 import * as identity from './identity';
 import { Field, Modal, Notice } from './components/ui';
 import Sidebar from './components/Sidebar';
 import ProjectLayout from './components/ProjectLayout';
+import OnboardingModal from './components/OnboardingModal';
 import ChatPage from './pages/ChatPage';
 import DocsPage from './pages/DocsPage';
 import FilesPage from './pages/FilesPage';
@@ -13,7 +14,7 @@ import ProjectsPage from './pages/ProjectsPage';
 import SettingsPage from './pages/SettingsPage';
 import { useMediaQuery } from './useMediaQuery';
 import { confirmLeave } from './leaveGuard';
-import type { Health, ProjectItem, SessionSummary } from './types';
+import type { Health, ProjectItem, SessionSummary, SidecarState } from './types';
 
 const COLLAPSE_KEY = 'murre.sidebarCollapsed';
 const LAST_PROJECT_KEY = 'murre.lastProjectId';
@@ -72,6 +73,11 @@ function RedirectChatWithSid() {
  */
 export default function App() {
   const navigate = useNavigate();
+  const location = useLocation();
+  /** Electron 壳注入的桥；B/S / 浏览器预览下不存在（04 H22：每个能力都要判空） */
+  const murre = window.murre;
+  const ws = murre?.workspace ?? 'default';
+  const onboardingKey = `murre.onboarding.done.${ws}`;
   const pidFromUrl = useMatch('/projects/:pid/*')?.params.pid ?? null;
   // 两个 useMatch 都无条件调用：写在同一行里用 ?? 短路会让 hook 数量随路由变化（React 会炸）
   const projectChatMatch = useMatch('/projects/:pid/chat/:sid');
@@ -103,6 +109,13 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSE_KEY) === '1');
   const narrow = useMediaQuery('(max-width: 767px)');
 
+  // 壳层 sidecar 状态（04 §1.3-0）与首启引导（04 §2.7）
+  const [sidecarState, setSidecarState] = useState<SidecarState | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const [restarted, setRestarted] = useState(false);
+  const [onboardOpen, setOnboardOpen] = useState(false);
+  const onboardTried = useRef(false);
+
   const loadHealth = useCallback(async () => {
     try {
       setHealth(await api.getHealth());
@@ -129,6 +142,32 @@ export default function App() {
       }),
     [],
   );
+
+  // 壳层 sidecar 状态（04 §1.3-0）：B/S / 浏览器没有 window.murre，不订阅
+  useEffect(() => {
+    if (!murre?.onSidecarState) return undefined;
+    return murre.onSidecarState((s) => {
+      setSidecarState(s);
+      if (s.state === 'restarting') setRestarted(false);
+      if (s.state === 'ready') {
+        setRetrying(false);
+        setRestarted(true);
+        window.setTimeout(() => setRestarted(false), 3000);
+        void loadHealth();
+      }
+    });
+  }, [murre, loadHealth]);
+
+  // 首启引导（04 §2.7 / D-23）：只在落地页、每个会话只试一次，关窗不写标记
+  const isLanding = location.pathname === '/projects' || location.pathname === '/chat';
+  useEffect(() => {
+    if (!health || onboardTried.current || !isLanding) return;
+    const needsModel =
+      health.auth?.mode === 'local' && (health.model?.mockEndpoint === true || health.model?.source === 'default');
+    if (!needsModel || localStorage.getItem(onboardingKey)) return;
+    onboardTried.current = true;
+    setOnboardOpen(true);
+  }, [health, isLanding, onboardingKey]);
 
   const authMode = health?.auth?.mode;
   /** 形态 1 = local；B/S = gateway（04 D-7）。health 未到时按形态 1 渲染，拿到后按分支收敛路由。 */
@@ -255,7 +294,36 @@ export default function App() {
     }
   };
 
-  // 横幅只显示第一条（04 §1.3）
+  /** 壳层「重试」：IPC 里壳层会清零重试计数并重启 sidecar（10 §4） */
+  const retrySidecar = async () => {
+    if (!murre?.restartSidecar) return;
+    setRetrying(true);
+    try {
+      await murre.restartSidecar();
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  /** 引导完成/跳过：标记只有这两处写（D-22），关窗不写 */
+  const finishOnboarding = (mark: '1' | 'skipped') => {
+    localStorage.setItem(onboardingKey, mark);
+    setOnboardOpen(false);
+    void loadHealth();
+  };
+
+  // 横幅只显示第一条（04 §1.3）；sidecar 失败要盖住「后端未连通」（§1.3-0 优先级 0）
+  const sidecarBanner =
+    sidecarState?.state === 'failed'
+      ? { tone: 'error' as const, title: '服务已停止', body: '后台服务连续 3 次重启未成功。点「重试」重新启动。' }
+      : sidecarState?.state === 'restarting'
+        ? {
+            tone: 'warn' as const,
+            title: '服务正在重启',
+            body: `正在重启后台服务（第 ${sidecarState.attempt ?? 1} 次）`,
+          }
+        : null;
+
   const banner = uidIssue
     ? {
         tone: 'error' as const,
@@ -329,7 +397,29 @@ export default function App() {
         </div>
 
         <main className="main">
-          {banner ? (
+          {sidecarBanner ? (
+            <div className="main-banner">
+              <Notice tone={sidecarBanner.tone} title={sidecarBanner.title}>
+                {sidecarBanner.body}
+                {sidecarBanner.tone === 'error' ? (
+                  <div className="row gap">
+                    <button
+                      type="button"
+                      className="btn btn-ghost tiny"
+                      disabled={retrying}
+                      onClick={() => void retrySidecar()}
+                    >
+                      {retrying ? '重试中…' : '重试'}
+                    </button>
+                  </div>
+                ) : null}
+              </Notice>
+            </div>
+          ) : restarted ? (
+            <div className="main-banner">
+              <Notice tone="ok" title="服务已重启" />
+            </div>
+          ) : banner ? (
             <div className="main-banner">
               <Notice
                 tone={banner.tone}
@@ -394,6 +484,13 @@ export default function App() {
       </div>
 
       {switchOpen ? <SwitchUserModal currentUid={uid} onClose={() => setSwitchOpen(false)} /> : null}
+
+      <OnboardingModal
+        open={onboardOpen}
+        onDone={() => finishOnboarding('1')}
+        onSkip={() => finishOnboarding('skipped')}
+        onClose={() => setOnboardOpen(false)}
+      />
 
       <Modal
         open={Boolean(deletingSession)}

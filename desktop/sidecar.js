@@ -47,14 +47,19 @@ function isExecutable(p) {
   }
 }
 
-/** 优先 MURRE_SIDECAR → backend/.venv/bin/murre-server → dist/murre-server → python3 -m app.server 兜底。 */
-function resolveSidecar(repoRoot, env = process.env) {
+/** 打包态优先 resourcesPath/bin/murre-server；开发态先仓库两处；都没有就 python3 -m app.server 兜底。 */
+function resolveSidecar(repoRoot, env = process.env, { packaged = false, resourcesPath = '' } = {}) {
   if (env.MURRE_SIDECAR) {
     if (!isExecutable(env.MURRE_SIDECAR)) throw new Error(`MURRE_SIDECAR 不可执行：${env.MURRE_SIDECAR}`);
     return { cmd: env.MURRE_SIDECAR, args: [], cwd: repoRoot };
   }
-  for (const rel of ['backend/.venv/bin/murre-server', 'dist/murre-server']) {
-    const p = path.join(repoRoot, rel);
+  if (packaged) {
+    // 打包态只认 resourcesPath：打包产物里没有仓库结构，兜底 python3 只会 spawn 失败（I19 负例）
+    const p = resourcesPath ? path.join(resourcesPath, 'bin', 'murre-server') : '';
+    if (p && isExecutable(p)) return { cmd: p, args: [], cwd: repoRoot };
+    throw new Error(`找不到 sidecar：${p || '<resourcesPath>/bin/murre-server'} 不可执行（打包产物缺 bin/）`);
+  }
+  for (const p of [path.join(repoRoot, 'backend/.venv/bin/murre-server'), path.join(repoRoot, 'dist/murre-server')]) {
     if (isExecutable(p)) return { cmd: p, args: [], cwd: repoRoot };
   }
   return {
@@ -62,6 +67,25 @@ function resolveSidecar(repoRoot, env = process.env) {
     args: ['-m', 'app.server', '--port', '0'],
     cwd: path.join(repoRoot, 'backend'),
   };
+}
+
+/** 工作区 id 合法（与 workspaceEnv 同一正则）：`^[a-z0-9][a-z0-9._-]{0,63}$`。 */
+function isValidWorkspaceId(id) {
+  return typeof id === 'string' && WS_ID.test(id);
+}
+
+/** 列出 <userData>/workspaces/* 下合法的工作区 id（不引 workspaces.json，W3-A）。 */
+function listWorkspaces(userData) {
+  let entries;
+  try {
+    entries = fs.readdirSync(path.join(userData, 'workspaces'), { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries
+    .filter((e) => e.isDirectory() && isValidWorkspaceId(e.name))
+    .map((e) => e.name)
+    .sort();
 }
 
 /** spawn sidecar，stdin 保持打开（父进程死 → EOF → 后端自杀）；等 MURRE_READY，超时报错。 */
@@ -121,4 +145,13 @@ function stopSidecar(child, timeoutMs = 5000) {
   });
 }
 
-module.exports = { parseReadyLine, workspaceEnv, resolveSidecar, startSidecar, stopSidecar };
+module.exports = {
+  WS_ID,
+  parseReadyLine,
+  workspaceEnv,
+  resolveSidecar,
+  isValidWorkspaceId,
+  listWorkspaces,
+  startSidecar,
+  stopSidecar,
+};
