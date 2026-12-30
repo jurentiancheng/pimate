@@ -23,6 +23,11 @@ ERROR_CODES: dict[str, tuple[int, bool]] = {
     "SKILL_NOT_FOUND": (404, False),
     "MCP_INVALID": (400, False),
     "MCP_NOT_FOUND": (404, False),
+    # 模型供应商（docs/specs/09_model_providers.md §6）
+    "PROVIDER_INVALID": (400, False),
+    "PROVIDER_NOT_FOUND": (404, False),
+    "PROVIDER_EXISTS": (409, False),
+    "PROVIDERS_UNAVAILABLE": (500, True),
     "PI_UNAVAILABLE": (503, True),
     "MODEL_UNAVAILABLE": (502, True),
     "PI_PROTOCOL_ERROR": (502, True),

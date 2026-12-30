@@ -65,6 +65,10 @@ async def health(request: Request) -> dict[str, Any]:
     merged = mcp_svc.merge_state(mcp_svc.list_config(), probe)
     connected = sum(1 for item in merged if item.get("state") == "connected")
 
+    # 模型解析结果（docs/specs/09_model_providers.md §2）：provider/id/baseUrl 一律按会话真正会用的那个报
+    resolved = state.providers_svc.resolve()
+    resolved_real = (not settings.is_mock_endpoint(resolved.base_url)) and resolved.provider_id != "mock"
+
     sessions = registry.stats()
     degraded = (not installed) or any(s.status == "degraded" for s in registry.sessions.values())
     # driver = 配置意图（live/mock）。以前这里在「pi 没装」时把 live 改写成 mock，
@@ -83,14 +87,17 @@ async def health(request: Request) -> dict[str, Any]:
         "effectiveDriver": effective_driver,
         "pi": {"installed": installed, "version": version, "path": settings.pi_bin},
         "model": {
-            "provider": settings.model_provider,
-            "id": settings.model_id,
-            "name": settings.model_name,
+            "provider": resolved.provider_id,
+            "providerId": resolved.provider_id,
+            "id": resolved.model_id,
+            "name": resolved.name,
             # 排障要点：baseUrl 是 models.json 里真正的端点，provider/model 名对也可能打偏
-            "baseUrl": settings.model_base_url,
+            "baseUrl": resolved.base_url,
             "baseUrlSource": settings.model_base_url_source,
-            "mockEndpoint": settings.is_mock_endpoint(settings.model_base_url),
-            "realModelConfigured": settings.real_model_configured,
+            # provider = 供应商文件默认；env = PI_MODEL_*；default = 内置 mock
+            "source": resolved.source,
+            "mockEndpoint": settings.is_mock_endpoint(resolved.base_url),
+            "realModelConfigured": resolved_real,
             "allowDegrade": settings.allow_degrade,
         },
         "sessions": sessions,

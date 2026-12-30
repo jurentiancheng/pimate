@@ -1,7 +1,7 @@
 ---
 title: 验收与测试基线（命令、判据、人工步骤）
-status: ✅ 基线 v1.0（2026-12-29；P0 已交付，最近一次全量实测数字见 docs/archive/43_p0_impl_report.md）
-date: 2026-12-29
+status: ✅ 基线 v1.1（2026-12-30：增 §2.1 模型供应商迭代判据 I11–I17 与本次 State；P0 全量实测数字见 docs/archive/43_p0_impl_report.md）
+date: 2026-12-30
 related: docs/specs/03_data_and_api_contract.md、docs/design/04_ui_ux_design.md §7（走查读数）、docs/specs/05_security_and_identity.md §8（安全负例）
 ---
 
@@ -43,6 +43,23 @@ related: docs/specs/03_data_and_api_contract.md、docs/design/04_ui_ux_design.md
 | A7 | `/api/apps*` 404；`/openapi/v1/apps*` 404；`/openapi/v1/mcp-servers` (+probe) 200；会话带 `projectId` 正常 | `openapi_accept.py` O2/O3 |
 | A8 | 回归全绿（§1 的 1–13） | 见 §1 |
 | A9 | 人工走查（§3） | 人工 |
+
+### 2.1 迭代判据（v1.1）：模型供应商 I11–I17
+
+契约 `docs/specs/09_model_providers.md`；需求 `docs/requirements/01_product_framework.md` §九；走查读数 `docs/design/04_ui_ux_design.md` §7.3（W11–W16）。
+自动化位置：`backend/tests/test_providers.py`（22 条）+ 隔离实例脚本（本地假厂商 401/200 两个 stub，走真实 HTTP）+ 浏览器走查。
+
+State（2026-12-30，`docs/_inbox/2026-12-30_模型供应商_实施报告.md` §0/§3）：I11–I17 全部 ✅。
+
+| # | 判据 | 自动化 / 人工位置 | State（本次实跑） |
+|---|---|---|---|
+| I11 | 模型供应商 tab、预设入口可见、只读禁用 | 浏览器（`?uid=alice` / `?uid=charlie`）+ `test_providers.py::test_empty_list_has_presets_and_no_default` | ✅ tab 顺序 `技能/MCP/模型供应商/实例信息`，`localStorage='providers'` 重载保持；`.preset-card`=4；charlie 29 个写按钮 + 6 个 Toggle 全 disabled、`title='需要写权限'` |
+| I12 | 新建 + 打码 + PATCH `***` 不改 | `test_providers.py` 6 条 + 浏览器 W15 | ✅ 201、出参 `***`、文件内保原 Key、PATCH 请求体 `apiKey="***"`、页面无 `sk-` |
+| I13 | 设为默认 → models.json / health / 空闲会话重启 | `test_providers.py`（默认解析、热生效）+ 隔离实例 | ✅ health `local-200/fake-claude/provider`；models.json `apiKey="${PI_API_KEY}"`；restarts 0→1 |
+| I14 | 连通性测试 401 / 200 / 无明文 Key | `test_providers.py` 3 条 + 隔离实例 + 浏览器 W16 | ✅ 401 → `{ok:false,httpStatus:401,latencyMs:40}`；200 → `{ok:true,latencyMs:15}`；日志无明文 Key |
+| I15 | 无配置文件时同现状 | `test_providers.py::test_env_fallback_when_no_providers_file` + 全量 pytest | ✅ `source="default"` / `PI_MODEL_*` 时 `source="env"`；pytest 145 passed（原 123 条未改） |
+| I16 | 非写 403 / 无身份 401 | `test_providers.py::test_gateway_write_permissions` + 隔离实例 | ✅ charlie 4/4 403 `FORBIDDEN`；无身份 4/4 401 `UNAUTHORIZED` |
+| I17 | 无明文 Key + 0600 | 隔离实例 + `runtime/` 日志扫描 | ✅ `0o600`；diff/响应/日志无明文 Key |
 
 ## 3. 人工步骤（1 次，浏览器）
 
