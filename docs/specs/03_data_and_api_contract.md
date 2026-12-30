@@ -148,4 +148,4 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | 日期 | 版本 | 变更 |
 |---|---|---|
 | 2026-12-29 | v1.0 | 首版：5 表、`/api/*` 与 `/openapi/v1/*`、SSE 事件、错误码、磁盘布局（P0 as-built） |
-| 2026-12-29 | v1.1 | 「界面布局与交互调整」：**无端点/字段变化**；补两条语义注记（`POST /api/sessions` 不传 `projectId`=默认项目= B/S 模式用；`GET /api/sessions` 不传 `projectId`=用户全部会话= B/S 模式用）。原因：B/S 视图隐藏项目概念但复用同一接口（`docs/_inbox/2026-12-29_布局交互调整_方案.md`） |
+| 2026-12-29 | v1.1 | 「界面布局与交互调整」：**无端点/字段变化**；补两条语义注记（`POST /api/sessions` 不传 `projectId`=默认项目= B/S 模式用；`GET /api/sessions` 不传 `projectId`=用户全部会话= B/S 模式用）。原因：B/S 视图隐藏项目概念但复用同一接口（`docs/archive/2026-12-29_布局交互调整_方案.md`） |

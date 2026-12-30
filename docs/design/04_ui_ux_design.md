@@ -1,10 +1,10 @@
 ---
 title: P0 UI/UE 设计：B/S 基本产品形态（项目 → 会话 → 文档 / 文件）
-status: 🟡 基线 v1.1（v1.0 已实施；v1.1 = 布局与交互调整 delta，待 Forge 按 §11 实施）
+status: ✅ 基线 v1.1（v1.0、v1.1 均已实施并合并：v1.1 见 PR #8）
 version: v1.1
 date: 2026-12-29
 branch: liuxuan/dual-form（PR #5 已合并到工作区 HEAD ed89a7e）
-related: `docs/_inbox/2026-12-29_布局交互调整_方案.md`、`docs/requirements/01_product_framework.md`（v1.2 §3.5、§3.9）、`docs/specs/03_data_and_api_contract.md`（v1.1）
+related: `docs/archive/2026-12-29_布局交互调整_方案.md`、`docs/requirements/01_product_framework.md`（v1.2 §3.5、§3.9）、`docs/specs/03_data_and_api_contract.md`（v1.1）
 inputs: `docs/requirements/01_product_framework.md`（§3.3–§3.8、§4 P0 A1–A9）、`docs/specs/03_data_and_api_contract.md`、frontend/src（React 18 + Vite + react-router-dom v6，零 UI 库）、`docs/archive/35_m1_manual_verify.md`
 | owner 决定: Q1–Q5 全按 Atlas 推荐（终端/编程不进 P0；uid 维持；移除 apps；文档=项目内 md；代码文件只读、文档可编辑）；v1.1 Q1–Q5 按推荐（形态判定=health.auth.mode；折叠=56px 图标轨；B/S 旧路径重定向 `/chat`；无 pid 时新会话走「上次选中项目→默认项目」；原始事件流随轨迹一起删） |
 ---
@@ -680,4 +680,4 @@ tab 内容：
 |---|---|---|
 | 2026-12-29 | v1.0 | 首版（原 docs/42，随 docs 基线重整迁入 `docs/design/04_ui_ux_design.md`）：IA/9 路由、5 页面布局与组件属性表、三态矩阵、断点 1199/767、走查判据 V1–V10、Forge 落点表、交接注意点 H1–H8 |
 | 2026-12-29 | v1.0.1 | 按 `docs/conventions.md` 对齐：frontmatter 引用改仓库根相对路径；补变更记录节 |
-| 2026-12-29 | v1.1 | 布局与交互调整（owner 5 条，方案 `docs/_inbox/2026-12-29_布局交互调整_方案.md` R1–R5 / Q1–Q5 按推荐）：§0 两形态视图；§1 shell 三图（形态 1 / B/S / 折叠 56px）；§1.1 新增 D-7–D-11；§1.2 侧栏两态 + 会话面板合并头行 + 全局 `+ 新会话`；§1.4 B/S 路由与旧路径重定向；§2.2 单列删轨迹、两形态差异表、「存为文档」仅形态 1；§2.3/2.4/2.6 标注仅形态 1；§3.1b 文件级 delta；§3.2 Sidebar / ChatPage 属性表；§3.3 CSS 增删；§4.2 56px 折叠与单列；§5 状态矩阵补 B/S 行；§6 F1–F9；§7 判据拆 7.1（V1–V10b）/ 7.2（W1–W10），V7 轨迹卡作废、V1 `select` 计数按形态拆；§8 H7 修订 + H9–H13；§9 补 4 条 v1.1 风险 |
+| 2026-12-29 | v1.1 | 布局与交互调整（owner 5 条，方案 `docs/archive/2026-12-29_布局交互调整_方案.md` R1–R5 / Q1–Q5 按推荐）：§0 两形态视图；§1 shell 三图（形态 1 / B/S / 折叠 56px）；§1.1 新增 D-7–D-11；§1.2 侧栏两态 + 会话面板合并头行 + 全局 `+ 新会话`；§1.4 B/S 路由与旧路径重定向；§2.2 单列删轨迹、两形态差异表、「存为文档」仅形态 1；§2.3/2.4/2.6 标注仅形态 1；§3.1b 文件级 delta；§3.2 Sidebar / ChatPage 属性表；§3.3 CSS 增删；§4.2 56px 折叠与单列；§5 状态矩阵补 B/S 行；§6 F1–F9；§7 判据拆 7.1（V1–V10b）/ 7.2（W1–W10），V7 轨迹卡作废、V1 `select` 计数按形态拆；§8 H7 修订 + H9–H13；§9 补 4 条 v1.1 风险 |
