@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 
+from ..errors import ApiError
 from ..schemas import DocCreateRequest, DocWriteRequest, FileWriteRequest, ProjectCreateRequest, ProjectPatchRequest
 from .deps import current_user
 
@@ -60,6 +61,29 @@ async def delete_project(pid: str, request: Request, uid: Uid) -> Response:
 async def list_files(pid: str, request: Request, uid: Uid) -> dict[str, Any]:
     project = await request.app.state.projects.get(uid, pid)
     return {"items": request.app.state.projects.tree(project)}
+
+
+@router.post("/projects/{pid}/files/upload", status_code=201)
+async def upload_file(
+    pid: str,
+    request: Request,
+    uid: Uid,
+    file: UploadFile = File(...),
+    path: Annotated[str, Form(description="项目内相对目录（可选，默认项目根）")] = "",
+) -> JSONResponse:
+    """上传项目文件（issue #16）：multipart 单文件 ≤2MB；目录走 resolve 校验；文件名服务端清理。"""
+    project = await request.app.state.projects.get(uid, pid)
+    max_size = request.app.state.settings.upload_max_size
+    # 边读边计：超过上限立即中断，不把超大文件整个读进内存
+    chunks: list[bytes] = []
+    total = 0
+    while chunk := await file.read(64 * 1024):
+        total += len(chunk)
+        if total > max_size:
+            raise ApiError("PAYLOAD_TOO_LARGE", f"文件超过上限 {max_size // (1024 * 1024)}MB")
+        chunks.append(chunk)
+    result = await request.app.state.projects.upload_file(project, file.filename, b"".join(chunks), path)
+    return JSONResponse(status_code=201, content=result)
 
 
 @router.get("/projects/{pid}/file")

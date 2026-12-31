@@ -1,8 +1,8 @@
 ---
 title: 数据模型与接口契约（as-built 基线）
-status: ✅ 基线 v1.3（2026-12-30，与代码一致；v1.3 Desktop 第一期 as-built：`/api/health` 加 `version`）
-version: v1.3
-date: 2026-12-30
+status: ✅ 基线 v1.4（2026-12-31，与代码一致；v1.4 项目文件上传：新增 `POST /api/projects/{pid}/files/upload`，issue #16）
+version: v1.4
+date: 2026-12-31
 scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘布局。设计理由见 docs/specs/02_architecture.md；产品口径见 docs/requirements/01_product_framework.md
 ---
 
@@ -37,6 +37,7 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | 文档 / 文件 | **不建表**：`users/<uid>/projects/<pid>/docs/*.md` 即文档，其他文件是只读项目文件（文件即事实源） |
 | 文档名 | trim 1–80 字符，自动补 `.md`，拒 `/`、`\`、`..`、以 `.` 开头（`DOC_NAME_INVALID`）；重名 `DOC_EXISTS`（409） |
 | 路径安全 | 文件读写一律在项目目录内解析：越界/绝对路径/`..` → `400 PATH_INVALID`，符号链接逃逸 → `403 PATH_FORBIDDEN`；写只允许 `.md`（`FILE_NOT_WRITABLE` 403）；读 >512KB 或非 UTF-8 → `isText:false, content:null`；文件树隐藏 `.` 开头条目 |
+| 文件上传 | `POST /api/projects/{pid}/files/upload`（multipart，issue #16）：单文件 ≤2MB（`UPLOAD_MAX_SIZE` 可配，超限 413 `PAYLOAD_TOO_LARGE`）；目标目录走 `resolve` 同款校验（`..`/绝对路径 400，符号链接逃逸 403）；文件名服务端清理（去控制字符与路径分隔符、限 120 字符、重名追加 `-n`）；上传文件落项目目录 0600，之后按只读项目文件浏览/预览 |
 | 项目说明 | `AGENTS.md` 由 `name`/`description` 生成；建/改说明后空闲会话就地重启，busy 会话 `pendingRestart` |
 | 会话恢复 | 进程内无会话时从库恢复（`load_session`）；所属项目已被删则 404；pi 上下文靠 `--session-id`/`--session-dir` 续 |
 
@@ -69,6 +70,7 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | PATCH | `/api/projects/{pid}` | `{name?, description?}` | 单对象；改说明会重启空闲会话 |
 | DELETE | `/api/projects/{pid}` | — | 204（删库 + 内存会话 + 目录） |
 | GET | `/api/projects/{pid}/files` | — | `{items:[{path,name,kind:'dir'|'file',size?,children?}]}`（嵌套树，跳过 `.` 开头） |
+| POST | `/api/projects/{pid}/files/upload` | `multipart/form-data`：`file`（必填，≤2MB，默认 `UPLOAD_MAX_SIZE` 可配）+ `path`（可选，项目内相对目录，默认项目根；只收目录名，不收文件名） | 201 `{path,name,size}`；文件名服务端清理（去控制字符/路径分隔符、限 120 字符、重名追加 `-n`）；越界 400 `PATH_INVALID`；超 2MB 413 `PAYLOAD_TOO_LARGE`；空文件 400 `BAD_REQUEST` |
 | GET | `/api/projects/{pid}/file?path=` | — | `{path,name,size,isText,content}`；越界 400/403 |
 | PUT | `/api/projects/{pid}/file?path=` | `{content}` | 仅 `.md`；否则 403 `FILE_NOT_WRITABLE`；越界 400 |
 | GET | `/api/projects/{pid}/docs` | — | `{items:[{name}]}` |
@@ -140,7 +142,7 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | `PROVIDER_NOT_FOUND` | 404 | false | 供应商不存在 |
 | `PROVIDER_EXISTS` | 409 | false | 供应商 `id` 重复 |
 | `PROVIDERS_UNAVAILABLE` | 500 | true | 供应商文件（`runtime/model_providers.json`）读写失败；**不静默回落 env** |
-| `PAYLOAD_TOO_LARGE` | 413 | false | 超 16KB/64KB |
+| `PAYLOAD_TOO_LARGE` | 413 | false | 超 16KB/64KB；项目文件上传超 `UPLOAD_MAX_SIZE`（默认 2MB，issue #16） |
 | `RATE_LIMITED` | 429 | true | openapi 频率/并发超限 |
 | `MODEL_UNAVAILABLE` / `PI_PROTOCOL_ERROR` | 502 | true | 模型侧不可用 / pi 协议错误 |
 | `PI_UNAVAILABLE` | 503 | true | pi 起不来或不可用 |
@@ -158,4 +160,5 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | 2026-12-29 | v1.1 | 「界面布局与交互调整」：**无端点/字段变化**；补两条语义注记（`POST /api/sessions` 不传 `projectId`=默认项目= B/S 模式用；`GET /api/sessions` 不传 `projectId`=用户全部会话= B/S 模式用）。原因：B/S 视图隐藏项目概念但复用同一接口（`docs/archive/2026-12-29_布局交互调整_方案.md`） |
 | 2026-12-30 | v1.2 | 模型供应商迭代（as-built）：§1.3 磁盘布局加 `model_providers.json`（0600，不建表）；§2 加指向 `docs/specs/09_model_providers.md` §3 的说明（7 个 `/api/model-providers*` 端点不在此重复）；§5 加 4 个错误码（`PROVIDER_INVALID`/`PROVIDER_NOT_FOUND`/`PROVIDER_EXISTS`/`PROVIDERS_UNAVAILABLE`）；§6 加前端类型 `ModelProvider` 等 5 个；写入权限说明补「模型供应商」 |
 | 2026-12-30 | v1.3 | Desktop 第一期 as-built：`GET /api/health` 响应加 `version`（= `request.app.version`，与 `backend/app/main.py` 同源），供关于页与诊断包 `meta.backendVersion` 使用（`docs/specs/10_desktop_packaging.md` §10 C10、`backend/app/api/health.py:87`）；其余端点/表/SSE 无变化 |
+| 2026-12-31 | v1.4 | 项目文件上传（issue #16）：§2 加 `POST /api/projects/{pid}/files/upload`（multipart，单文件 ≤2MB `UPLOAD_MAX_SIZE`，201 `{path,name,size}`）；§1.2 加「文件上传」业务规则（文件名清理/重名追加/0600）；§5 `PAYLOAD_TOO_LARGE` 补上传超限场景；安全说明见 `docs/specs/05_security_and_identity.md` §5 |
 
