@@ -188,11 +188,14 @@ export const deleteDoc = (pid: string, name: string) =>
 
 /* --------------------------------- 会话 --------------------------------- */
 
-/** 当前用户的会话列表（可按项目过滤；侧栏与聊天页共用） */
-export const listSessions = (projectId?: string | null) =>
-  request<{ items: SessionSummary[] }>(
-    projectId ? `/sessions?projectId=${enc(projectId)}` : '/sessions',
-  );
+/** 当前用户的会话列表（可按项目过滤 / 关键词搜索；侧栏与聊天页共用）。q 匹配标题 + 消息全文，后端大小写不敏感。 */
+export const listSessions = (projectId?: string | null, q?: string | null) => {
+  const params = new URLSearchParams();
+  if (projectId) params.set('projectId', projectId);
+  if (q && q.trim()) params.set('q', q.trim());
+  const qs = params.toString();
+  return request<{ items: SessionSummary[] }>(qs ? `/sessions?${qs}` : '/sessions');
+};
 
 /** 会话详情：消息 + 每轮的调用记录 */
 export const getSessionDetail = (id: string) =>

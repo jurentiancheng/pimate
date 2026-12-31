@@ -2497,6 +2497,17 @@ pre,
   font-weight: 560;
 }
 
+/* 会话搜索框（issue #15）：两形态侧栏共用；search input 自带清空按钮 */
+.session-search {
+  padding: 6px 10px 2px;
+}
+
+.session-search-input {
+  width: 100%;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
 .session-skeleton {
   height: 30px;
 }

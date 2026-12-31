@@ -1,8 +1,8 @@
 ---
 title: 数据模型与接口契约（as-built 基线）
-status: ✅ 基线 v1.3（2026-12-30，与代码一致；v1.3 Desktop 第一期 as-built：`/api/health` 加 `version`）
-version: v1.3
-date: 2026-12-30
+status: ✅ 基线 v1.4（2026-12-31，与代码一致；v1.4 会话搜索：`GET /api/sessions` 加 `q` 参数，issue #15）
+version: v1.4
+date: 2026-12-31
 scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘布局。设计理由见 docs/specs/02_architecture.md；产品口径见 docs/requirements/01_product_framework.md
 ---
 
@@ -75,7 +75,7 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | POST | `/api/projects/{pid}/docs` | `{name, content?}` | 201 `{name}`；重名 409 `DOC_EXISTS` |
 | GET / PUT / DELETE | `/api/projects/{pid}/docs/{name}` | GET —；PUT `{content}`；DELETE — | `{name,content}` / `{name,content}` / 204 |
 | POST | `/api/sessions` | `{projectId?, title?, clientId?}` | 201 `SessionInfo`（含 `projectId`，**无 `appId`**）；不传 `projectId` 落用户默认项目「未归类」（B/S 模式即用此路径，id=`p_`+sha256(uid:default) 幂等，`services/sessions.py:50-52`） |
-| GET | `/api/sessions?projectId=` | — | `{items:[SessionSummary]}`；带 `projectId` 时先校验归属（不是自己的 → 404）；**不传 `projectId` 返回该用户全部会话**（B/S 模式用，`api/sessions.py:36-59`） |
+| GET | `/api/sessions?projectId=&q=` | — | `{items:[SessionSummary]}`；带 `projectId` 时先校验归属（不是自己的 → 404）；**不传 `projectId` 返回该用户全部会话**（B/S 模式用，`api/sessions.py:36-66`）；`q` 为会话搜索词（issue #15）：按**标题 + 消息全文**过滤（`title like / ilike` 或 `exists messages.content`），**大小写不敏感**（PG `ILIKE`，SQLite `LOWER` 等价），`%`/`_` 按字面匹配（参数化 + escape），空串/纯空白视为不过滤；搜索仍受 `user_id` 隔离（bob 搜不到 alice 的会话）；无库模式（`db=None`）只按标题过滤 |
 | GET | `/api/sessions/{sid}` | — | `SessionInfo` |
 | GET | `/api/sessions/{sid}/detail` | — | `{sessionId,title,projectId,createdAt,updatedAt,messages[],runs:[RunRecord]}`（历史时间轴） |
 | GET | `/api/sessions/{sid}/messages` | — | `{messages:[{seq,role,content,at}]}` |
@@ -158,4 +158,5 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | 2026-12-29 | v1.1 | 「界面布局与交互调整」：**无端点/字段变化**；补两条语义注记（`POST /api/sessions` 不传 `projectId`=默认项目= B/S 模式用；`GET /api/sessions` 不传 `projectId`=用户全部会话= B/S 模式用）。原因：B/S 视图隐藏项目概念但复用同一接口（`docs/archive/2026-12-29_布局交互调整_方案.md`） |
 | 2026-12-30 | v1.2 | 模型供应商迭代（as-built）：§1.3 磁盘布局加 `model_providers.json`（0600，不建表）；§2 加指向 `docs/specs/09_model_providers.md` §3 的说明（7 个 `/api/model-providers*` 端点不在此重复）；§5 加 4 个错误码（`PROVIDER_INVALID`/`PROVIDER_NOT_FOUND`/`PROVIDER_EXISTS`/`PROVIDERS_UNAVAILABLE`）；§6 加前端类型 `ModelProvider` 等 5 个；写入权限说明补「模型供应商」 |
 | 2026-12-30 | v1.3 | Desktop 第一期 as-built：`GET /api/health` 响应加 `version`（= `request.app.version`，与 `backend/app/main.py` 同源），供关于页与诊断包 `meta.backendVersion` 使用（`docs/specs/10_desktop_packaging.md` §10 C10、`backend/app/api/health.py:87`）；其余端点/表/SSE 无变化 |
+| 2026-12-31 | v1.4 | 会话搜索（issue #15）：`GET /api/sessions` 加可选参数 `q`，按标题 + 消息全文过滤（大小写不敏感；PG `ILIKE` / SQLite `LOWER`；`%`/`_` 字面匹配、参数化）；空串/纯空白不过滤；`user_id` 隔离不变；无库模式只按标题过滤。表结构无变化 |
 
