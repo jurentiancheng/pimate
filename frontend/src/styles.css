@@ -815,6 +815,13 @@ pre,
   min-width: 0;
 }
 
+.panel-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .session-list {
   flex: 1;
   min-height: 0;

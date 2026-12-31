@@ -207,6 +207,12 @@ export const createSession = (
     body: JSON.stringify({ clientId: 'web-dev', ...payload }),
   });
 
+/** 会话消息（导出 Markdown 用，issue #13）：后端已按 seq 排序、已脱敏 */
+export const getSessionMessages = (id: string) =>
+  request<{ messages: Array<{ seq: number; role: string; content: string; at: string }> }>(
+    `/sessions/${encodeURIComponent(id)}/messages`,
+  );
+
 export const getSession = (id: string) => request<SessionInfo>(`/sessions/${encodeURIComponent(id)}`);
 
 export const resetSession = (id: string) =>

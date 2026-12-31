@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { docFileName, redactProviderError } from './format.ts';
+import { docFileName, exportFileName, redactProviderError, sessionMarkdown } from './format.ts';
 
 test('redactProviderError：Key 与 Bearer 一律打码', () => {
   assert.equal(redactProviderError('bad key sk-abcdef123456 for host'), 'bad key sk-*** for host');
@@ -30,4 +30,48 @@ test('docFileName：拒绝穿越、隐藏文件、超长与非法字符', () => 
   assert.equal(docFileName('a b.md'), null);
   assert.equal(docFileName('x'.repeat(80)), null); // 补 .md 后 83 字符
   assert.equal(docFileName(`${'x'.repeat(76)}.md`), `${'x'.repeat(76)}.md`);
+});
+
+test('exportFileName：会话标题清理非法字符 + .md（issue #13 验收 1）', () => {
+  assert.equal(exportFileName('北京天气'), '北京天气.md');
+  assert.equal(exportFileName('a/b:c*d?e"f<g>h|i'), 'a-b-c-d-e-f-g-h-i.md');
+  assert.equal(exportFileName('  报销  制度  '), '报销-制度.md');
+  assert.equal(exportFileName('...'), '会话.md'); // 清理后为空 → 兜底
+  assert.equal(exportFileName(''), '会话.md');
+  assert.equal(exportFileName('x'.repeat(100)), `${'x'.repeat(80)}.md`); // 上限 80
+  assert.ok(!/[\\/:*?"<>|]/.test(exportFileName('a\\b/c:d.md')), '结果不含非法字符');
+});
+
+test('sessionMarkdown：按时间顺序、角色标记清晰（issue #13 验收 2）', () => {
+  const md = sessionMarkdown(
+    '测试会话',
+    [
+      { role: 'user', content: '你好', at: '2026-12-31T10:00:00' },
+      { role: 'assistant', content: '你好，有什么可以帮你？', at: '2026-12-31T10:00:05' },
+    ],
+    { exportedAt: '2026-12-31 12:00:00', sessionId: 's_1' },
+  );
+  assert.match(md, /^# 测试会话/);
+  assert.match(md, /导出时间：2026-12-31 12:00:00/);
+  assert.match(md, /会话 ID：s_1/);
+  const userIdx = md.indexOf('## 用户');
+  const piIdx = md.indexOf('## Pi');
+  assert.ok(userIdx > 0 && piIdx > userIdx, 'user 在前、assistant 在后');
+  assert.match(md, /你好，有什么可以帮你？/);
+});
+
+test('sessionMarkdown：空会话导出可用且不报错（issue #13 验收 2）', () => {
+  const md = sessionMarkdown('空会话', [], { exportedAt: '2026-12-31 12:00:00' });
+  assert.match(md, /^# 空会话/);
+  assert.match(md, /本会话暂无消息/);
+});
+
+test('sessionMarkdown：内容自带代码围栏不破坏导出格式', () => {
+  const md = sessionMarkdown('围栏', [
+    { role: 'user', content: '看这段：\n```python\nprint(1)\n```', at: '2026-12-31T10:00:00' },
+  ]);
+  // 外层围栏应比内容更长（```` 包 ```），且内容原样保留
+  assert.match(md, /````markdown/);
+  assert.match(md, /```python\nprint\(1\)\n```/);
+  assert.match(md, /````\s*$/m);
 });

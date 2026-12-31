@@ -1,8 +1,8 @@
 ---
 title: 数据模型与接口契约（as-built 基线）
-status: ✅ 基线 v1.3（2026-12-30，与代码一致；v1.3 Desktop 第一期 as-built：`/api/health` 加 `version`）
-version: v1.3
-date: 2026-12-30
+status: ✅ 基线 v1.4（2026-12-31，与代码一致；v1.4 会话导出 Markdown 注记，无端点变化）
+version: v1.4
+date: 2026-12-31
 scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘布局。设计理由见 docs/specs/02_architecture.md；产品口径见 docs/requirements/01_product_framework.md
 ---
 
@@ -91,6 +91,8 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | PATCH / DELETE | `/api/mcp/servers/{name}` | `{enabled?, exposure?, description?…}` | `MCP_NOT_FOUND` 404 |
 | POST | `/api/mcp/servers/{name}/reconnect` | `{}` | 重启会话子进程重连 |
 
+> **会话导出 Markdown 不新增端点**（issue #13，2026-12-31）：前端取 `GET /api/sessions/{sid}`（标题）+ `GET /api/sessions/{sid}/messages`（消息，已按 seq 排序、已脱敏），在浏览器内拼 Markdown 并经 Blob 触发下载；文件名 = 会话标题清理非法字符（`[\\/:*?"<>|]` 与首尾空白/点 → `-`，空则 `会话`）+ `.md`。空会话导出为仅含标题与元信息头的文件，不报错。规格见 `docs/design/04_ui_ux_design.md` §2.2。
+
 ## 3. 开放 API（`/openapi/v1/*`，对外部业务系统）
 
 鉴权：`X-User-Id` 必填；配了 `GATEWAY_HMAC_SECRET` 时必须带 `X-Auth-Ts` + `X-Auth-Sign: v1=<hex(hmac_sha256(secret, "<uid>\n<ts>"))>`（±300s，`v1=` 前缀必填），否则 401 `GATEWAY_SIG_INVALID`。限流：每 uid 60 req/min + 并发 SSE ≤4（进程内滑动窗口，单副本依赖）；体积：`message` ≤16KB、body ≤64KB（`Content-Length` 判定）；审计：`<runtime>/logs/openapi-audit-YYYYMMDD.jsonl` 每请求一行（`ts,requestId,userId,appId,method,path,status,runId,hmacOk,latencyMs,ip`；`appId` 键名遗留，值现为 projectId，M2 改名）。
@@ -158,4 +160,5 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | 2026-12-29 | v1.1 | 「界面布局与交互调整」：**无端点/字段变化**；补两条语义注记（`POST /api/sessions` 不传 `projectId`=默认项目= B/S 模式用；`GET /api/sessions` 不传 `projectId`=用户全部会话= B/S 模式用）。原因：B/S 视图隐藏项目概念但复用同一接口（`docs/archive/2026-12-29_布局交互调整_方案.md`） |
 | 2026-12-30 | v1.2 | 模型供应商迭代（as-built）：§1.3 磁盘布局加 `model_providers.json`（0600，不建表）；§2 加指向 `docs/specs/09_model_providers.md` §3 的说明（7 个 `/api/model-providers*` 端点不在此重复）；§5 加 4 个错误码（`PROVIDER_INVALID`/`PROVIDER_NOT_FOUND`/`PROVIDER_EXISTS`/`PROVIDERS_UNAVAILABLE`）；§6 加前端类型 `ModelProvider` 等 5 个；写入权限说明补「模型供应商」 |
 | 2026-12-30 | v1.3 | Desktop 第一期 as-built：`GET /api/health` 响应加 `version`（= `request.app.version`，与 `backend/app/main.py` 同源），供关于页与诊断包 `meta.backendVersion` 使用（`docs/specs/10_desktop_packaging.md` §10 C10、`backend/app/api/health.py:87`）；其余端点/表/SSE 无变化 |
+| 2026-12-31 | v1.4 | 会话导出 Markdown（issue #13）：**无端点/字段变化**；§2 加导出注记——前端取 `GET /api/sessions/{sid}` + `/messages` 在浏览器内拼 Markdown 并 Blob 下载，文件名 = 标题清理非法字符 + `.md`；规格见 `docs/design/04_ui_ux_design.md` §2.2（v1.6） |
 
