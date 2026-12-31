@@ -209,6 +209,13 @@ export const createSession = (
 
 export const getSession = (id: string) => request<SessionInfo>(`/sessions/${encodeURIComponent(id)}`);
 
+/** 会话重命名（issue #12）：标题 trim 后 1–60 字符，否则 400 BAD_REQUEST */
+export const renameSession = (id: string, title: string) =>
+  request<SessionInfo>(`/sessions/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ title }),
+  });
+
 export const resetSession = (id: string) =>
   request<{ ok?: boolean }>(`/sessions/${encodeURIComponent(id)}/reset`, { method: 'POST', body: '{}' });
 

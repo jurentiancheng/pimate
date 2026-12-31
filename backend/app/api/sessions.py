@@ -1,4 +1,4 @@
-"""会话端点：创建 / 列表 / 详情（含工具与模型调用记录）/ 重置 / 删除。
+"""会话端点：创建 / 列表 / 详情（含工具与模型调用记录）/ 重命名 / 重置 / 删除。
 
 会话必须归属项目（docs/requirements/01_product_framework.md §3.7）：`POST /api/sessions {projectId}`；不传 projectId 落用户默认项目。
 """
@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
 
 from ..errors import ApiError
-from ..schemas import SessionCreateRequest
+from ..schemas import SessionCreateRequest, SessionPatchRequest
 from ..services import history
 from .deps import current_user
 
@@ -79,6 +79,17 @@ async def get_session(session_id: str, request: Request, uid: Uid) -> dict[str, 
             "live": False,
         }
     session = registry.get(session_id, uid)
+    return session.to_public(detail=True)
+
+
+@router.patch("/sessions/{session_id}")
+async def patch_session(
+    session_id: str, payload: SessionPatchRequest, request: Request, uid: Uid
+) -> dict[str, Any]:
+    title = payload.title.strip()
+    if not title or len(title) > 60:
+        raise ApiError("BAD_REQUEST", "标题不能为空且长度不能超过 60 字符")
+    session = await request.app.state.registry.rename(session_id, uid, title)
     return session.to_public(detail=True)
 
 

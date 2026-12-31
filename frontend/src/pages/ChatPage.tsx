@@ -6,7 +6,7 @@ import { Markdown } from '../components/Markdown';
 import { SendIcon, StopIcon } from '../components/icons';
 import { DOC_NAME_ERROR, docFileName, errorHint, fileStamp, stopReasonText, timeStr } from '../format';
 import { useProject } from '../components/ProjectLayout';
-import type { ChatEvent, RunRecord, SessionInfo } from '../types';
+import type { ChatEvent, RunRecord, SessionInfo, SessionSummary } from '../types';
 
 interface Msg {
   id: string;
@@ -36,10 +36,13 @@ export default function ChatPage({
   isBS,
   canRequest,
   onSessionsChanged,
+  sessions,
 }: {
   isBS: boolean;
   canRequest: boolean;
   onSessionsChanged: () => void;
+  /** 侧栏会话列表（App 共享状态）：重命名后标题即时同步到聊天页头（issue #12） */
+  sessions: SessionSummary[];
 }) {
   const { pid: routePid = '', sid } = useParams();
   // 形态 1 由 ProjectLayout 提供上下文；B/S 没有 Provider，返回 null（04 §8 H10）
@@ -135,6 +138,15 @@ export default function ChatPage({
     const el = messageListRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, thinking]);
+
+  // 侧栏重命名（issue #12）后列表标题变了：聊天页头跟着更新（不重拉 detail，避免打断流式）
+  useEffect(() => {
+    if (!sid || !session) return;
+    const latest = sessions.find((s) => s.sessionId === sid);
+    if (latest && latest.title && latest.title !== session.title) {
+      setSession((prev) => (prev ? { ...prev, title: latest.title } : prev));
+    }
+  }, [sessions, sid, session]);
 
   const ensureAssistant = useCallback((): string => {
     if (assistantIdRef.current) return assistantIdRef.current;
