@@ -323,12 +323,12 @@ page-head：h1「项目」/ 副标题「每个项目有独立的会话、文档�
 
 ---
 
-### 2.4 `/projects/:pid/files` 文件（新 `pages/FilesPage.tsx`，只读；**仅形态 1**，B/S 访问重定向 `/chat`）
+### 2.4 `/projects/:pid/files` 文件（新 `pages/FilesPage.tsx`，只读 + 上传；**仅形态 1**，B/S 访问重定向 `/chat`）
 
 **布局（两栏，结构同 DocsPage 但右栏是只读预览）**
 ```
 ┌ file-tree 260px ─────────┬ file-viewer flex:1 ────────────────────────────┐
-│ 只读徽标 Badge + 说明     │ 路径面包屑（.mono）  [只读]                    │
+│ 只读徽标 Badge + [上传]   │ 路径面包屑（.mono）  [只读]                    │
 │ ▾ docs/                  │ ────────────────────────────────────────────── │
 │   a.md  b.md             │ 文本：pre.mono（md → Markdown 渲染）            │
 │ ▾ src/                   │ 不支持：Empty「不支持预览（<size>）」            │
@@ -341,6 +341,7 @@ page-head：h1「项目」/ 副标题「每个项目有独立的会话、文档�
 | 数据 | `GET /api/projects/{pid}/files` → 树（目录 + 文件，含 `path`）；选中文件 `GET /api/projects/{pid}/file?path=<path>`（URL 编码） |
 | 树节点 | 目录：`▾/▸` + 名字，默认全部展开（P0 项目文件少；省折叠状态管理）；文件：图标 + 名字；**以 `.` 开头的条目默认隐藏**（页脚小字：`隐藏了 . 开头的文件`） |
 | 只读声明 | 顶部 `Badge tone="neutral"` `只读`，页脚一行 12px muted：`代码文件编辑在 P1（编程模式）开放；文档请在「文档」里编辑` |
+| 上传（issue #16） | 树面板头行 `上传` 按钮（`btn btn-ghost tiny`）→ 隐藏 `<input type="file" multiple>`；选择文件后立即逐个 `POST /api/projects/{pid}/files/upload`（multipart，`path` 传当前选中文件所在目录，未选中传空 = 项目根）；上传中按钮 `disabled` + `Spinner`；成功 → `loadTree()` 刷新 + 顶部 `Notice tone="ok"`（含文件名与大小，8s 后自动消失）；单个失败 → `Notice tone="error"`（文件名 + 后端 message），不中断其余文件；>2MB 在前端先拦（`PAYLOAD_TOO_LARGE` 文案），后端 413 兜底 |
 | 跳到文档 | 树里 `docs/*.md` 项 hover 出现 `在文档中打开` 链接 → `/projects/:pid/docs/<name>` |
 | 预览判定 | ① `.md` → Markdown 渲染；② 其它文本（后端按 UTF-8 可解码判断，或按扩展名白名单 `txt json yaml yml js ts tsx py sh css html log`）→ `<pre class="file-pre mono">`；③ 二进制或 > 512KB → `Empty`：`不支持预览（<KB>）`，不给下载按钮（P0 不做下载） |
 | 选中态 | URL query `?path=` 为准（刷新/分享保留） |
@@ -352,6 +353,7 @@ page-head：h1「项目」/ 副标题「每个项目有独立的会话、文档�
 | loading | 树 5 条 `.skeleton` 行；预览区 `Spinner label="读取文件…"` |
 | empty | 空项目（只有 `AGENTS.md` + `docs/` 时不算空）：树正常显示；预览区 `Empty` `从左侧选择一个文件` |
 | error | 树失败：`Notice error` + `重试`；单文件失败：预览区 `Notice error`（`文件读取失败：<message>`）；路径越界（400/403）：预览区 `Notice error` 标题 `路径非法`，正文 `只能读取当前项目目录内的文件`，不展示原始 path 拼接 |
+| upload error | 上传失败（413/400/网络）：树面板头行下方 `Notice error`（`上传失败：<文件名>：<message>`），可点 × 关闭；上传成功不弹 error |
 | 404 | 预览区 `Empty`：`文件不存在` + `返回文件列表`（清 `?path=`） |
 
 ---
@@ -687,8 +689,9 @@ tab 内容：
 | V9 | 文档页 编辑→改一个字→不保存直接点另一文档 | 弹出离开确认；确认后原文件 `GET` 不含改动；点保存后 `GET` 含改动、徽标 `已保存` |
 | V10 | 新会话全局 + 折叠态 | 在 `/settings` 点 `+ 新会话`：Network `POST /api/sessions` body 含 `projectId`（= 当前/上次选中项目）且 201；URL `/projects/<pid>/chat/<sid>`；侧栏会话首项 `classList.contains('active')`；折叠态点 `+ 新会话` 后侧栏仍为 56（不自动展开）、成功跳转同左；在 docs 有未保存修改时点 `+ 新会话` 先弹确认，取消则**无** `POST /api/sessions` |
 | V10b | `/projects/:pid/files?path=../../etc/passwd` 与猜别人的 `:pid` | 前者预览区 `路径非法`；后者整页 `项目不存在` |
+| V10c | 文件上传（issue #16，形态 1 `/projects/:pid/files`） | 点 `上传` 选一个 <2MB 文件：Network `POST /api/projects/{pid}/files/upload` 201（multipart，form data 含 `file`）；树刷新后出现该文件；`Notice tone="ok"` 出现；选 >2MB 文件：不发请求，`Notice tone="error"` 含 `2MB`；上传中 `上传` 按钮 `disabled` |
 
-> 每轮取 10 条以内（V10 与 V10b 二选一，按当轮页面）。
+> 每轮取 10 条以内（V10 / V10b / V10c 三选一，按当轮页面）。
 
 ### 7.2 B/S（`gateway`，`WRITE_USER_IDS=alice,bob`）
 

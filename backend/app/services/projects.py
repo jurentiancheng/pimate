@@ -11,6 +11,7 @@ import os
 import re
 import secrets
 import shutil
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -27,6 +28,8 @@ DOC_NAME_MAX = 80
 DOC_SUFFIX = ".md"
 # 文件名：中文/字母/数字/-_.，不能以 . 开头（docs/design/04_ui_ux_design.md §2.3）
 DOC_NAME_RE = re.compile(r"^[^.][^/\\\x00-\x1f]{0,79}$")
+# 上传文件名上限（issue #16）：清理后限长，重名追加 -n
+UPLOAD_NAME_MAX = 120
 
 
 def default_project_id(user_id: str) -> str:
@@ -114,6 +117,47 @@ def validate_doc_name(raw: str | None) -> str:
     if not DOC_NAME_RE.match(name) or len(name) > DOC_NAME_MAX:
         raise ApiError("DOC_NAME_INVALID", f"文档名不合法（最长 {DOC_NAME_MAX} 字符，不能含 / \\ 或以 . 开头）")
     return name
+
+
+def sanitize_upload_name(raw: str | None) -> str:
+    """上传文件名清理（issue #16）：去路径分隔符与控制字符、限长，防止路径注入与超长名。
+
+    - 去掉目录成分（只留 basename），`/`、`\\`、NUL 与控制字符全部剔除
+    - 折叠空白；限 `UPLOAD_NAME_MAX`（120）字符，超长截断但保留扩展名
+    - 清理后为空（如纯 `..`、纯控制字符）→ 400 `BAD_REQUEST`
+    """
+    name = (raw or "").strip()
+    # 只取最后一段：防 "a/b.md"、"..\\x" 之类带目录的名字混进来
+    name = name.replace("\\", "/").rsplit("/", 1)[-1]
+    # 剔除控制字符与路径分隔符残留；NUL 一并去掉
+    name = "".join(ch for ch in name if ch not in '/\\\x00' and unicodedata.category(ch)[0] != "C")
+    name = re.sub(r"\s+", " ", name).strip()
+    if not name or name in {".", ".."}:
+        raise ApiError("BAD_REQUEST", "文件名不能为空或只含保留字符")
+    if len(name) > UPLOAD_NAME_MAX:
+        # 截断但尽量保留扩展名（扩展名本身 ≤32 字符时才保）
+        stem, dot, ext = name.rpartition(".")
+        if dot and len(ext) <= 32 and stem:
+            name = stem[: UPLOAD_NAME_MAX - len(ext) - 1] + "." + ext
+        else:
+            name = name[:UPLOAD_NAME_MAX]
+    return name
+
+
+def unique_target_path(directory: Path, name: str) -> Path:
+    """重名不覆盖：`a.md` 已存在 → `a-1.md`、`a-2.md`……（issue #16）。"""
+    candidate = directory / name
+    if not candidate.exists():
+        return candidate
+    stem, dot, ext = name.rpartition(".")
+    if not dot:
+        stem, ext = name, ""
+    for i in range(1, 1000):
+        suffix = f"-{i}" if not ext else f"-{i}.{ext}"
+        candidate = directory / f"{stem}{suffix}"
+        if not candidate.exists():
+            return candidate
+    raise ApiError("BAD_REQUEST", "同名文件过多，无法生成不重复的文件名")
 
 
 class ProjectService:
@@ -387,3 +431,39 @@ class ProjectService:
             raise ApiError("FILE_NOT_FOUND", f"文件不存在：{rel}")
         path.write_text(content, encoding="utf-8")
         return {"path": path.relative_to(project.root.resolve()).as_posix(), "size": path.stat().st_size}
+
+    async def upload_file(self, project: Project, filename: str | None, data: bytes, rel_dir: str = "") -> dict[str, Any]:
+        """上传项目文件（issue #16）：大小校验 → 目录校验（复用 resolve）→ 文件名清理 → 重名追加 → 0600 落盘。
+
+        - `data` 超过 `settings.upload_max_size`（默认 2MB）→ 413 `PAYLOAD_TOO_LARGE`
+        - `rel_dir` 走 `resolve` 同款校验：`..`/绝对路径 400 `PATH_INVALID`，符号链接逃逸 403 `PATH_FORBIDDEN`；
+          已存在的目录直接用，不存在时先按父目录解析再创建（父目录越界同样被 resolve 拦住）
+        - 文件名清理见 `sanitize_upload_name`；重名不覆盖，追加 `-n`
+        """
+        max_size = self.settings.upload_max_size
+        if len(data) > max_size:
+            raise ApiError("PAYLOAD_TOO_LARGE", f"文件超过上限 {max_size // (1024 * 1024)}MB")
+        if not data:
+            raise ApiError("BAD_REQUEST", "文件内容为空")
+        # 目录校验：空 = 项目根；否则按项目内相对目录解析（resolve 已拒 .. / 绝对路径 / 逃逸）
+        directory = self.resolve(project, rel_dir) if rel_dir.strip() else project.root.resolve()
+        if not directory.exists():
+            # 目录不存在：先解析父目录（越界同样被拦），再创建
+            parent_rel = str(Path(rel_dir).parent) if rel_dir.strip() else ""
+            parent = self.resolve(project, parent_rel) if parent_rel else project.root.resolve()
+            directory = parent / Path(rel_dir).name
+            directory.mkdir(parents=True, exist_ok=True)
+        elif not directory.is_dir():
+            raise ApiError("PATH_INVALID", f"目标不是目录：{rel_dir}")
+        name = sanitize_upload_name(filename)
+        target = unique_target_path(directory, name)
+        target.write_bytes(data)
+        try:
+            target.chmod(0o600)
+        except OSError:
+            pass
+        return {
+            "path": target.relative_to(project.root.resolve()).as_posix(),
+            "name": target.name,
+            "size": len(data),
+        }

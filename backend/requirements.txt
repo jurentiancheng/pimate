@@ -4,6 +4,8 @@ uvicorn[standard]>=0.30
 pydantic>=2.7
 PyYAML>=6.0
 psycopg2-binary>=2.9
+# multipart 表单解析（项目文件上传，issue #16）；uvicorn[standard] 已传递带入，显式声明避免裸装 fastapi 时缺失
+python-multipart>=0.0.9
 
 # 测试
 pytest>=8.0
