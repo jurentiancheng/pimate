@@ -428,8 +428,10 @@ const server = createServer(async (req, res) => {
     /* 会话 */
     if (path === '/api/sessions' && method === 'GET') {
       const pid = url.searchParams.get('projectId');
+      const q = (url.searchParams.get('q') || '').trim().toLowerCase();
       const items = [...sessions.values()]
         .filter((s) => !pid || s.projectId === pid)
+        .filter((s) => !q || String(s.title || '').toLowerCase().includes(q))
         .map((s) => ({ ...s, live: true, runCount: 0 }));
       return json(res, 200, { items });
     }

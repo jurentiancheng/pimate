@@ -12,6 +12,7 @@ import time
 from typing import Any
 
 from ..db import Database
+from ..db_sqlite import SqliteDatabase
 from ..errors import ApiError
 
 MAX_PAYLOAD_BYTES = 64 * 1024
@@ -290,14 +291,41 @@ class RunRecorder:
 
 
 # ---------------------------------------------------------------------- 查询
+def _like_pattern(value: str) -> str:
+    """把用户输入变成 LIKE 模式：转义通配符 % 与 _，防止搜索词被当成模式（参数化仍由 %s 占位符保证）。"""
+    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
 async def list_sessions(
-    db: Database, user_id: str, limit: int = 50, project_id: str | None = None
+    db: Database,
+    user_id: str,
+    limit: int = 50,
+    project_id: str | None = None,
+    q: str | None = None,
 ) -> list[dict[str, Any]]:
     where = "where s.user_id = %s"
     params: list[Any] = [user_id]
     if project_id:
         where += " and s.project_id = %s"
         params.append(project_id)
+    if q:
+        # 标题 + 消息全文命中即返回该会话（多词不做 AND 分词，issue #15 明确非目标）；
+        # 通配符已在 _like_pattern 里转义，值走参数占位符，不拼进 SQL 文本。
+        # 大小写不敏感：PG 用 ILIKE；SQLite 无 ILIKE，用 LOWER 两边转小写等价实现
+        # （db 是 SqliteDatabase 时走 LOWER 分支——两库 SQL 共用一个 f-string，这里按实例类型分流）。
+        pattern = _like_pattern(q)
+        if isinstance(db, SqliteDatabase):
+            where += (
+                " and (lower(s.title) like lower(%s) escape '\\' or exists ("
+                " select 1 from messages m where m.session_id = s.id and lower(m.content) like lower(%s) escape '\\'))"
+            )
+        else:
+            where += (
+                " and (s.title ilike %s or exists ("
+                " select 1 from messages m where m.session_id = s.id and m.content ilike %s))"
+            )
+        params.extend([pattern, pattern])
     params.append(limit)
     rows = await db.fetchall(
         f"""select s.id, s.title, s.project_id, s.created_at, s.updated_at, s.message_count,

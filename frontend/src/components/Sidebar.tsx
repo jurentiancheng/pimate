@@ -34,6 +34,9 @@ export interface SidebarProps {
   sessions: SessionSummary[];
   sessionsLoading: boolean;
   activeSid: string | null;
+  /** issue #15：侧栏会话搜索（标题 + 消息全文，后端过滤；空串 = 不过滤） */
+  sessionQuery: string;
+  onSessionQueryChange: (q: string) => void;
   /** B/S 全局新会话 */
   creatingSession: boolean;
   canCreateSession: boolean;
@@ -80,6 +83,28 @@ export default function Sidebar(p: SidebarProps) {
       onRename={p.onRenameSession}
       onCloseNav={p.onCloseNav}
     />
+  );
+
+  /** issue #15：会话搜索框（两形态共用）；有词时空结果显示提示，清空恢复全部 */
+  const searching = p.sessionQuery.trim() !== '';
+  const searchBox = (
+    <div className="session-search">
+      <input
+        type="search"
+        className="input session-search-input"
+        value={p.sessionQuery}
+        placeholder="搜索会话（标题 / 消息）"
+        aria-label="搜索会话"
+        onChange={(e) => p.onSessionQueryChange(e.target.value)}
+      />
+    </div>
+  );
+  const emptySearch = (
+    <div className="muted small pad">
+      没有找到匹配「{p.sessionQuery.trim()}」的会话
+      <br />
+      换个关键词，或清空搜索框查看全部
+    </div>
   );
 
   if (p.collapsed) {
@@ -231,14 +256,20 @@ export default function Sidebar(p: SidebarProps) {
 
           {p.newSessionError ? <div className="bubble-error small pad">{p.newSessionError}</div> : null}
 
+          {searchBox}
+
           <div className="sidebar-session-list">
             {p.sessionsLoading ? (
               [0, 1, 2].map((i) => <span key={i} className="skeleton session-skeleton" />)
             ) : p.sessions.length === 0 ? (
-              <>
-                <div className="muted small pad">还没有会话</div>
-                <div className="muted small pad">点「+ 新会话」开始</div>
-              </>
+              searching ? (
+                emptySearch
+              ) : (
+                <>
+                  <div className="muted small pad">还没有会话</div>
+                  <div className="muted small pad">点「+ 新会话」开始</div>
+                </>
+              )
             ) : (
               p.sessions.map((s) => renderSession(s))
             )}
@@ -278,6 +309,7 @@ export default function Sidebar(p: SidebarProps) {
             </button>
           ) : null}
         </div>
+        {searchBox}
         {p.pickError ? <div className="sidebar-workspace-err">{p.pickError}</div> : null}
 
         <div className="sidebar-workspace-body">
@@ -298,7 +330,8 @@ export default function Sidebar(p: SidebarProps) {
             </div>
           ) : (
             p.projects.map((proj) => {
-              const open = p.expandedPid === proj.id;
+              // issue #15：搜索态下全部项目展开，匹配结果一眼可见；否则跟随手风琴
+              const open = searching || p.expandedPid === proj.id;
               const list = p.sessions.filter((s) => s.projectId === proj.id);
               return (
                 <div key={proj.id}>
@@ -331,7 +364,9 @@ export default function Sidebar(p: SidebarProps) {
                       {p.sessionsLoading ? (
                         [0, 1, 2].map((i) => <span key={i} className="skeleton session-skeleton" />)
                       ) : list.length === 0 ? (
-                        <div className="muted small pad">当前项目还没有会话</div>
+                        <div className="muted small pad">
+                          {searching ? `没有匹配「${p.sessionQuery.trim()}」的会话` : '当前项目还没有会话'}
+                        </div>
                       ) : (
                         list.map((s) => renderSession(s, proj.id))
                       )}

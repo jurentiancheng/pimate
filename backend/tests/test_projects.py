@@ -268,6 +268,131 @@ def test_file_write_only_md(gw) -> None:
     assert denied.json()["error"]["code"] == "FILE_NOT_WRITABLE"
 
 
+# ---------------------------------------------------------------- 文件上传（issue #16）
+def test_upload_file_success(gw) -> None:
+    """正常上传：201 + 落盘 + 文件树可见 + 可预览。"""
+    c, cfg = gw
+    pid = _project(c, ALICE)["id"]
+    resp = c.post(
+        f"/api/projects/{pid}/files/upload",
+        files={"file": ("report.txt", b"hello upload\n", "text/plain")},
+        headers=ALICE,
+    )
+    assert resp.status_code == 201, resp.text
+    body = resp.json()
+    assert body == {"path": "report.txt", "name": "report.txt", "size": 13}
+    root = cfg.runtime_dir / "users" / "alice" / "projects" / pid
+    assert (root / "report.txt").read_bytes() == b"hello upload\n"
+    tree = c.get(f"/api/projects/{pid}/files", headers=ALICE).json()["items"]
+    assert any(n["name"] == "report.txt" for n in tree)
+    preview = c.get(f"/api/projects/{pid}/file", params={"path": "report.txt"}, headers=ALICE).json()
+    assert preview["isText"] is True and preview["content"] == "hello upload\n"
+
+
+def test_upload_file_into_subdir(gw) -> None:
+    """path 指定子目录：目录自动创建，文件落在子目录里。"""
+    c, cfg = gw
+    pid = _project(c, ALICE)["id"]
+    resp = c.post(
+        f"/api/projects/{pid}/files/upload",
+        files={"file": ("data.csv", b"a,b\n1,2\n", "text/csv")},
+        data={"path": "uploads/2026"},
+        headers=ALICE,
+    )
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["path"] == "uploads/2026/data.csv"
+    root = cfg.runtime_dir / "users" / "alice" / "projects" / pid
+    assert (root / "uploads" / "2026" / "data.csv").read_bytes() == b"a,b\n1,2\n"
+
+
+def test_upload_file_too_large_413(gw) -> None:
+    """超过 2MB 上限 → 413 PAYLOAD_TOO_LARGE。"""
+    c, _ = gw
+    pid = _project(c, ALICE)["id"]
+    big = b"x" * (2 * 1024 * 1024 + 1)
+    resp = c.post(
+        f"/api/projects/{pid}/files/upload",
+        files={"file": ("big.bin", big, "application/octet-stream")},
+        headers=ALICE,
+    )
+    assert resp.status_code == 413, resp.text
+    assert resp.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
+
+
+def test_upload_file_path_traversal_400(gw) -> None:
+    """path 参数带 `..` / 绝对路径 → 400 PATH_INVALID（目录校验复用 resolve）。"""
+    c, _ = gw
+    pid = _project(c, ALICE)["id"]
+    for bad in ("../evil", "/etc", "docs/../../x"):
+        resp = c.post(
+            f"/api/projects/{pid}/files/upload",
+            files={"file": ("x.txt", b"x", "text/plain")},
+            data={"path": bad},
+            headers=ALICE,
+        )
+        assert resp.status_code == 400, f"{bad!r} 应 400，实际 {resp.status_code}"
+        assert resp.json()["error"]["code"] == "PATH_INVALID"
+
+
+def test_upload_file_cross_user_404(gw) -> None:
+    """bob 用 alice 的 pid 上传 → 404（与不存在同码）。"""
+    c, _ = gw
+    pid = _project(c, ALICE)["id"]
+    resp = c.post(
+        f"/api/projects/{pid}/files/upload",
+        files={"file": ("x.txt", b"x", "text/plain")},
+        headers=BOB,
+    )
+    assert resp.status_code == 404
+    assert resp.json()["error"]["code"] == "PROJECT_NOT_FOUND"
+
+
+def test_upload_file_empty_400(gw) -> None:
+    """空文件 → 400 BAD_REQUEST。"""
+    c, _ = gw
+    pid = _project(c, ALICE)["id"]
+    resp = c.post(
+        f"/api/projects/{pid}/files/upload",
+        files={"file": ("empty.txt", b"", "text/plain")},
+        headers=ALICE,
+    )
+    assert resp.status_code == 400
+    assert resp.json()["error"]["code"] == "BAD_REQUEST"
+
+
+def test_upload_file_duplicate_name_no_overwrite(gw) -> None:
+    """重名不覆盖：第二次上传同名文件 → a-1.txt，原文件不变。"""
+    c, cfg = gw
+    pid = _project(c, ALICE)["id"]
+    root = cfg.runtime_dir / "users" / "alice" / "projects" / pid
+    c.post(f"/api/projects/{pid}/files/upload", files={"file": ("a.txt", b"first", "text/plain")}, headers=ALICE)
+    resp = c.post(
+        f"/api/projects/{pid}/files/upload",
+        files={"file": ("a.txt", b"second", "text/plain")},
+        headers=ALICE,
+    )
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["name"] == "a-1.txt"
+    assert (root / "a.txt").read_bytes() == b"first"
+    assert (root / "a-1.txt").read_bytes() == b"second"
+
+
+def test_upload_file_name_sanitized(gw) -> None:
+    """文件名带路径分隔符/控制字符 → 清理后落盘，不逃逸。"""
+    c, cfg = gw
+    pid = _project(c, ALICE)["id"]
+    root = cfg.runtime_dir / "users" / "alice" / "projects" / pid
+    resp = c.post(
+        f"/api/projects/{pid}/files/upload",
+        files={"file": ("../../etc\\x\x00bad name.txt", b"ok", "text/plain")},
+        headers=ALICE,
+    )
+    assert resp.status_code == 201, resp.text
+    path = resp.json()["path"]
+    assert "/" not in path
+    assert (root / resp.json()["name"]).read_bytes() == b"ok"
+
+
 # ---------------------------------------------------------------- 文档
 def test_docs_crud(gw) -> None:
     c, cfg = gw

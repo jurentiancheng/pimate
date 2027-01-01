@@ -38,18 +38,25 @@ async def list_sessions(
     request: Request,
     uid: Uid,
     projectId: Annotated[str | None, Query()] = None,
+    q: Annotated[str | None, Query()] = None,
 ) -> dict[str, Any]:
     registry = request.app.state.registry
     db = request.app.state.db
     if projectId:
         # 归属先校验：别人的项目 id 直接 404（docs/requirements/01_product_framework.md A2），不返回空列表假装存在
         await request.app.state.projects.get(uid, projectId)
+    # 搜索：标题 + 消息全文，大小写不敏感（docs/specs/03 §2）；空串/纯空白视为不过滤
+    query = q.strip() if q else None
     if db is None:
+        # 无库模式没有消息全文可搜：只按标题过滤，行为与库模式一致
         items = [s.to_public(detail=True) for s in registry.sessions.values() if s.user_id in (None, uid)]
         if projectId:
             items = [i for i in items if i.get("projectId") == projectId]
+        if query:
+            needle = query.casefold()
+            items = [i for i in items if needle in str(i.get("title") or "").casefold()]
         return {"items": items}
-    rows = await history.list_sessions(db, uid, project_id=projectId)
+    rows = await history.list_sessions(db, uid, project_id=projectId, q=query)
     live = {s.id: s for s in registry.sessions.values()}
     for row in rows:
         session = live.get(row["sessionId"])
