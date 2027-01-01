@@ -323,12 +323,12 @@ page-head：h1「项目」/ 副标题「每个项目有独立的会话、文档�
 
 ---
 
-### 2.4 `/projects/:pid/files` 文件（新 `pages/FilesPage.tsx`，只读；**仅形态 1**，B/S 访问重定向 `/chat`）
+### 2.4 `/projects/:pid/files` 文件（新 `pages/FilesPage.tsx`，只读 + 上传；**仅形态 1**，B/S 访问重定向 `/chat`）
 
 **布局（两栏，结构同 DocsPage 但右栏是只读预览）**
 ```
 ┌ file-tree 260px ─────────┬ file-viewer flex:1 ────────────────────────────┐
-│ 只读徽标 Badge + 说明     │ 路径面包屑（.mono）  [只读]                    │
+│ 只读徽标 Badge + [上传]   │ 路径面包屑（.mono）  [只读]                    │
 │ ▾ docs/                  │ ────────────────────────────────────────────── │
 │   a.md  b.md             │ 文本：pre.mono（md → Markdown 渲染）            │
 │ ▾ src/                   │ 不支持：Empty「不支持预览（<size>）」            │
@@ -341,6 +341,7 @@ page-head：h1「项目」/ 副标题「每个项目有独立的会话、文档�
 | 数据 | `GET /api/projects/{pid}/files` → 树（目录 + 文件，含 `path`）；选中文件 `GET /api/projects/{pid}/file?path=<path>`（URL 编码） |
 | 树节点 | 目录：`▾/▸` + 名字，默认全部展开（P0 项目文件少；省折叠状态管理）；文件：图标 + 名字；**以 `.` 开头的条目默认隐藏**（页脚小字：`隐藏了 . 开头的文件`） |
 | 只读声明 | 顶部 `Badge tone="neutral"` `只读`，页脚一行 12px muted：`代码文件编辑在 P1（编程模式）开放；文档请在「文档」里编辑` |
+| 上传（issue #16） | 树面板头行 `上传` 按钮（`btn btn-ghost tiny`）→ 隐藏 `<input type="file" multiple>`；选择文件后立即逐个 `POST /api/projects/{pid}/files/upload`（multipart，`path` 传当前选中文件所在目录，未选中传空 = 项目根）；上传中按钮 `disabled` + `Spinner`；成功 → `loadTree()` 刷新 + 顶部 `Notice tone="ok"`（含文件名与大小，8s 后自动消失）；单个失败 → `Notice tone="error"`（文件名 + 后端 message），不中断其余文件；>2MB 在前端先拦（`PAYLOAD_TOO_LARGE` 文案），后端 413 兜底 |
 | 跳到文档 | 树里 `docs/*.md` 项 hover 出现 `在文档中打开` 链接 → `/projects/:pid/docs/<name>` |
 | 预览判定 | ① `.md` → Markdown 渲染；② 其它文本（后端按 UTF-8 可解码判断，或按扩展名白名单 `txt json yaml yml js ts tsx py sh css html log`）→ `<pre class="file-pre mono">`；③ 二进制或 > 512KB → `Empty`：`不支持预览（<KB>）`，不给下载按钮（P0 不做下载） |
 | 选中态 | URL query `?path=` 为准（刷新/分享保留） |
@@ -352,6 +353,7 @@ page-head：h1「项目」/ 副标题「每个项目有独立的会话、文档�
 | loading | 树 5 条 `.skeleton` 行；预览区 `Spinner label="读取文件…"` |
 | empty | 空项目（只有 `AGENTS.md` + `docs/` 时不算空）：树正常显示；预览区 `Empty` `从左侧选择一个文件` |
 | error | 树失败：`Notice error` + `重试`；单文件失败：预览区 `Notice error`（`文件读取失败：<message>`）；路径越界（400/403）：预览区 `Notice error` 标题 `路径非法`，正文 `只能读取当前项目目录内的文件`，不展示原始 path 拼接 |
+| upload error | 上传失败（413/400/网络）：树面板头行下方 `Notice error`（`上传失败：<文件名>：<message>`），可点 × 关闭；上传成功不弹 error |
 | 404 | 预览区 `Empty`：`文件不存在` + `返回文件列表`（清 `?path=`） |
 
 ---
@@ -690,8 +692,9 @@ tab 内容：
 | V10 | 新会话全局 + 折叠态 | 在 `/settings` 点 `+ 新会话`：Network `POST /api/sessions` body 含 `projectId`（= 当前/上次选中项目）且 201；URL `/projects/<pid>/chat/<sid>`；侧栏会话首项 `classList.contains('active')`；折叠态点 `+ 新会话` 后侧栏仍为 56（不自动展开）、成功跳转同左；在 docs 有未保存修改时点 `+ 新会话` 先弹确认，取消则**无** `POST /api/sessions` |
 | V10b | `/projects/:pid/files?path=../../etc/passwd` 与猜别人的 `:pid` | 前者预览区 `路径非法`；后者整页 `项目不存在` |
 | V11 | 侧栏会话搜索（issue #15，local 工作区头部 `.session-search`） | 输入关键词停止 250ms 后 Network `GET /api/sessions?q=<词>`；匹配项目自动展开且只剩命中会话；无匹配时各项目下显示 `没有匹配「<词>」的会话`；清空后恢复全量（无 `q` 请求）；控制台 error 0（完整判据见 §7.2 W17，两形态共用） |
+| V10c | 文件上传（issue #16，形态 1 `/projects/:pid/files`） | 点 `上传` 选一个 <2MB 文件：Network `POST /api/projects/{pid}/files/upload` 201（multipart，form data 含 `file`）；树刷新后出现该文件；`Notice tone="ok"` 出现；选 >2MB 文件：不发请求，`Notice tone="error"` 含 `2MB`；上传中 `上传` 按钮 `disabled` |
 
-> 每轮取 10 条以内（V10 与 V10b 二选一，按当轮页面）。
+> 每轮取 10 条以内（V10 / V10b / V10c 三选一，按当轮页面）。
 
 ### 7.2 B/S（`gateway`，`WRITE_USER_IDS=alice,bob`）
 
@@ -766,4 +769,4 @@ tab 内容：
 | 2026-12-29 | v1.1 | 布局与交互调整（owner 5 条，方案 `docs/archive/2026-12-29_布局交互调整_方案.md` R1–R5 / Q1–Q5 按推荐）：§0 两形态视图；§1 shell 三图（形态 1 / B/S / 折叠 56px）；§1.1 新增 D-7–D-11；§1.2 侧栏两态 + 会话面板合并头行 + 全局 `+ 新会话`；§1.4 B/S 路由与旧路径重定向；§2.2 单列删轨迹、两形态差异表、「存为文档」仅形态 1；§2.3/2.4/2.6 标注仅形态 1；§3.1b 文件级 delta；§3.2 Sidebar / ChatPage 属性表；§3.3 CSS 增删；§4.2 56px 折叠与单列；§5 状态矩阵补 B/S 行；§6 F1–F9；§7 判据拆 7.1（V1–V10b）/ 7.2（W1–W10），V7 轨迹卡作废、V1 `select` 计数按形态拆；§8 H7 修订 + H9–H13；§9 补 4 条 v1.1 风险 |
 | 2026-12-30 | v1.4 | 拆分为总纲：v1.2 模型供应商 UI → `docs/design/09_model_providers.md`、v1.3 Desktop 第一期 UI → `docs/design/10_desktop_packaging.md`（同号分册）；新增「迭代 UI 索引」+ 旧 04 节号 → 新位置映射表；§1.1 的 D-12–D-28、§1.3 优先级 0、§1.5、§2.5.1–2.5.3、§2.7、§3.1c/d、§3.2 的 v1.2/v1.3 组件、§3.3/§4.2/§5 的 v1.2·v1.3 行、§7.3/7.4、§8 H14–H22、§9 的 v1.2·v1.3 条、§10 的 v1.2.x·v1.3 行全部迁出，原位留指针 |
 | 2026-12-30 | v1.5 | 迭代 11（local 侧栏改版）指针：顶部迭代 UI 索引加 11 行；§1.2 顶部加「local 以 `design/11` 为准（B/S 仍按本节）」；正文未改 |
-| 2026-12-31 | v1.6 | 会话搜索（issue #15）：§3.2 Sidebar 属性表加 `sessionQuery` / `onSessionQueryChange`；§7.1 加 V11、§7.2 加 W17（两形态共用判据）；实现 = 侧栏搜索框（防抖 250ms）+ `GET /api/sessions?q=`（契约 `docs/specs/03` v1.4） |
+| 2026-12-31 | v1.6 | 会话搜索（issue #15）：§3.2 Sidebar 属性表加 `sessionQuery` / `onSessionQueryChange`；§7.1 加 V11、§7.2 加 W17（两形态共用判据）；实现 = 侧栏搜索框（防抖 250ms）+ `GET /api/sessions?q=`（契约 `docs/specs/03` v1.5） |

@@ -19,6 +19,7 @@ import type {
   SessionInfo,
   SkillFile,
   SkillItem,
+  UploadResult,
 } from './types';
 
 /** Electron preload 注入的 sidecar 地址优先；否则 VITE_API_BASE → 空串走同源（Window.murre 类型见 types.ts） */
@@ -85,11 +86,16 @@ export function onResponse(fn: StatusListener): () => void {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
+  // FormData body 时不设 Content-Type，让浏览器自动带 boundary（issue #16 上传）
+  const isFormData = init?.body instanceof FormData;
+  const baseHeaders: Record<string, string> = isFormData
+    ? { ...uidHeaders() }
+    : { 'Content-Type': 'application/json', ...uidHeaders() };
   try {
     res = await fetch(`${API_PREFIX}${path}`, {
       ...init,
       // 每次现读 sessionStorage（docs/specs/02_architecture.md §4.6）：uid 为空不加头，local 形态也照发（后端忽略）
-      headers: { 'Content-Type': 'application/json', ...uidHeaders(), ...(init?.headers ?? {}) },
+      headers: { ...baseHeaders, ...(init?.headers as Record<string, string> | undefined) },
     });
   } catch (e) {
     if ((e as Error).name === 'AbortError') throw e;
@@ -160,6 +166,18 @@ export const listProjectFiles = async (pid: string): Promise<ProjectFileNode[]> 
 
 export const readProjectFile = (pid: string, path: string) =>
   request<ProjectFileContent>(`/projects/${enc(pid)}/file?path=${enc(path)}`);
+
+/** 上传项目文件（issue #16）：multipart，path 为目标目录（空 = 项目根）；返回 {path,name,size} */
+export const uploadProjectFile = (pid: string, file: File, path = ''): Promise<UploadResult> => {
+  const form = new FormData();
+  form.append('file', file);
+  if (path) form.append('path', path);
+  // request() 检测到 FormData body 时不设 Content-Type，boundary 由浏览器生成
+  return request<UploadResult>(`/projects/${enc(pid)}/files/upload`, {
+    method: 'POST',
+    body: form,
+  });
+};
 
 /* --------------------------------- 文档 --------------------------------- */
 
