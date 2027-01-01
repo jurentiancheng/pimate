@@ -452,6 +452,13 @@ const server = createServer(async (req, res) => {
       if (method === 'GET') {
         return json(res, 200, { ...sessionView(s), lastActivityAt: new Date().toISOString() });
       }
+      if (method === 'PATCH') {
+        const body = await readBody(req);
+        const title = String(body.title ?? '').trim();
+        if (!title || title.length > 60) return fail(res, 400, 'BAD_REQUEST', '标题不能为空且长度不能超过 60 字符');
+        s.title = title;
+        return json(res, 200, sessionView(s));
+      }
       if (method === 'DELETE') {
         sessions.delete(id);
         return json(res, 200, { ok: true });

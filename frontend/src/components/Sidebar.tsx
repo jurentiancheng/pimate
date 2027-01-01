@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
   ChatIcon,
@@ -52,6 +53,8 @@ export interface SidebarProps {
   picking: boolean;
   onOpenSession: (sid: string, pid?: string) => void;
   onDeleteSession: (sid: string) => void;
+  /** 会话重命名（issue #12）：就地编辑，保存调 PATCH /api/sessions/{sid} */
+  onRenameSession: (sid: string, title: string) => Promise<void>;
   onSwitchUser: () => void;
 }
 
@@ -70,29 +73,16 @@ export default function Sidebar(p: SidebarProps) {
   const pickable = typeof window.murre?.pickDirectory === 'function';
 
   const renderSession = (s: SessionSummary, pid?: string) => (
-    <div key={s.sessionId} className={`session-item ${p.activeSid === s.sessionId ? 'active' : ''}`}>
-      <button
-        type="button"
-        className="session-open"
-        title={s.title || '未命名会话'}
-        onClick={() => {
-          p.onCloseNav();
-          p.onOpenSession(s.sessionId, pid);
-        }}
-      >
-        <span className="session-title ellipsis">{s.title || '未命名会话'}</span>
-        <span className="session-meta muted small">{relTime(s.updatedAt ?? s.createdAt)}</span>
-      </button>
-      <button
-        type="button"
-        className="session-del"
-        title="删除会话"
-        aria-label={`删除会话 ${s.title || s.sessionId}`}
-        onClick={() => p.onDeleteSession(s.sessionId)}
-      >
-        <TrashIcon />
-      </button>
-    </div>
+    <SessionRow
+      key={s.sessionId}
+      session={s}
+      pid={pid}
+      active={p.activeSid === s.sessionId}
+      onOpen={p.onOpenSession}
+      onDelete={p.onDeleteSession}
+      onRename={p.onRenameSession}
+      onCloseNav={p.onCloseNav}
+    />
   );
 
   /** issue #15：会话搜索框（两形态共用）；有词时空结果显示提示，清空恢复全部 */
@@ -398,5 +388,134 @@ export default function Sidebar(p: SidebarProps) {
         </NavLink>
       </div>
     </aside>
+  );
+}
+
+/**
+ * 会话行（issue #12）：默认点击打开；双击或按 ✎ 就地重命名。
+ * 编辑态渲染 input（Enter 保存 / Esc 取消 / blur 保存），保存调 `PATCH /api/sessions/{sid}`。
+ */
+function SessionRow({
+  session: s,
+  pid,
+  active,
+  onOpen,
+  onDelete,
+  onRename,
+  onCloseNav,
+}: {
+  session: SessionSummary;
+  pid?: string;
+  active: boolean;
+  onOpen: (sid: string, pid?: string) => void;
+  onDelete: (sid: string) => void;
+  onRename: (sid: string, title: string) => Promise<void>;
+  onCloseNav: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(s.title);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (editing) inputRef.current?.focus();
+  }, [editing]);
+
+  const startEdit = () => {
+    setDraft(s.title);
+    setError(null);
+    setEditing(true);
+  };
+
+  const commit = async () => {
+    const title = draft.trim();
+    if (!title || title === s.title) {
+      setEditing(false);
+      return;
+    }
+    if (title.length > 60) {
+      setError('标题不能超过 60 字符');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await onRename(s.sessionId, title);
+      setEditing(false);
+    } catch (e) {
+      setError((e as Error).message || '重命名失败');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const cancel = () => {
+    setEditing(false);
+    setError(null);
+    setDraft(s.title);
+  };
+
+  return (
+    <div className={`session-item ${active ? 'active' : ''}`}>
+      {editing ? (
+        <div className="session-edit">
+          <input
+            ref={inputRef}
+            className="session-edit-input"
+            value={draft}
+            maxLength={80}
+            disabled={saving}
+            aria-label="重命名会话"
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void commit();
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                cancel();
+              }
+            }}
+            onBlur={() => void commit()}
+          />
+          {error ? <div className="session-edit-error">{error}</div> : null}
+        </div>
+      ) : (
+        <>
+          <button
+            type="button"
+            className="session-open"
+            title={s.title || '未命名会话'}
+            onClick={() => {
+              onCloseNav();
+              onOpen(s.sessionId, pid);
+            }}
+            onDoubleClick={startEdit}
+          >
+            <span className="session-title ellipsis">{s.title || '未命名会话'}</span>
+            <span className="session-meta muted small">{relTime(s.updatedAt ?? s.createdAt)}</span>
+          </button>
+          <button
+            type="button"
+            className="session-rename"
+            title="重命名会话"
+            aria-label={`重命名会话 ${s.title || s.sessionId}`}
+            onClick={startEdit}
+          >
+            ✎
+          </button>
+          <button
+            type="button"
+            className="session-del"
+            title="删除会话"
+            aria-label={`删除会话 ${s.title || s.sessionId}`}
+            onClick={() => onDelete(s.sessionId)}
+          >
+            <TrashIcon />
+          </button>
+        </>
+      )}
+    </div>
   );
 }
