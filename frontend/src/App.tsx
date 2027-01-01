@@ -376,6 +376,12 @@ export default function App() {
     }
   };
 
+  /** 会话重命名（issue #12）：成功后只更新本地列表标题，聊天页标题由 loadDetail 重拉 */
+  const renameSession = async (sid: string, title: string) => {
+    await api.renameSession(sid, title);
+    setSessions((prev) => prev.map((s) => (s.sessionId === sid ? { ...s, title } : s)));
+  };
+
   /** 壳层「重试」：IPC 里壳层会清零重试计数并重启 sidecar（10 §4） */
   const retrySidecar = async () => {
     if (!murre?.restartSidecar) return;
@@ -476,6 +482,7 @@ export default function App() {
         picking={picking}
         onOpenSession={openSession}
         onDeleteSession={(sid) => setDeletingSession(findSession(sid))}
+        onRenameSession={(sid, title) => renameSession(sid, title)}
         onSwitchUser={() => setSwitchOpen(true)}
         defaultProjectId={projects.find((p) => p.name === '未归类')?.id ?? null}
         onArchiveProject={(pid, archived) => void archiveProject(pid, archived)}
@@ -533,11 +540,11 @@ export default function App() {
               <Route path="/" element={<Navigate to="/chat" replace />} />
               <Route
                 path="/chat"
-                element={<ChatPage isBS canRequest={canRequest} onSessionsChanged={loadSessions} />}
+                element={<ChatPage isBS canRequest={canRequest} onSessionsChanged={loadSessions} sessions={sessions} />}
               />
               <Route
                 path="/chat/:sid"
-                element={<ChatPage isBS canRequest={canRequest} onSessionsChanged={loadSessions} />}
+                element={<ChatPage isBS canRequest={canRequest} onSessionsChanged={loadSessions} sessions={sessions} />}
               />
               <Route path="/settings" element={<SettingsPage health={health} uid={uid} />} />
               <Route path="/projects/:pid/chat/:sid" element={<RedirectChatWithSid />} />
@@ -563,11 +570,11 @@ export default function App() {
                 <Route index element={<Navigate to="chat" replace />} />
                 <Route
                   path="chat"
-                  element={<ChatPage isBS={false} canRequest={canRequest} onSessionsChanged={loadSessions} />}
+                  element={<ChatPage isBS={false} canRequest={canRequest} onSessionsChanged={loadSessions} sessions={sessions} />}
                 />
                 <Route
                   path="chat/:sid"
-                  element={<ChatPage isBS={false} canRequest={canRequest} onSessionsChanged={loadSessions} />}
+                  element={<ChatPage isBS={false} canRequest={canRequest} onSessionsChanged={loadSessions} sessions={sessions} />}
                 />
                 <Route path="docs" element={<DocsPage />} />
                 <Route path="docs/:did" element={<DocsPage />} />

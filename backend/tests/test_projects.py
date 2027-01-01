@@ -131,6 +131,66 @@ def test_session_without_project_falls_back_to_default(gw) -> None:
     assert again["projectId"] == pid
 
 
+# ---------------------------------------------------------------- 会话重命名（issue #12）
+def test_session_rename_updates_title(gw) -> None:
+    """PATCH /api/sessions/{sid}：改标题 → 200 返回新标题；列表 / 详情 / 内存会话同步；不重启会话。"""
+    c, _ = gw
+    sid = c.post("/api/sessions", json={"title": "旧标题"}, headers=ALICE).json()["sessionId"]
+    before = c.app.state.registry.sessions[sid]
+
+    resp = c.patch(f"/api/sessions/{sid}", json={"title": "  新标题  "}, headers=ALICE)
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["sessionId"] == sid
+    assert body["title"] == "新标题"  # trim 后生效
+    # 内存会话同步（不重启：restarts 不变）
+    restarts_before = before.restarts
+    assert before.title == "新标题"
+    assert before.restarts == restarts_before
+    # 列表与详情都读到新标题
+    listed = c.get("/api/sessions", headers=ALICE).json()["items"]
+    assert next(i for i in listed if i["sessionId"] == sid)["title"] == "新标题"
+    assert c.get(f"/api/sessions/{sid}", headers=ALICE).json()["title"] == "新标题"
+
+
+def test_session_rename_validation(gw) -> None:
+    """空 / 纯空白 / 超长（>60）→ 400 BAD_REQUEST；标题缺失 → 422（pydantic 校验）。"""
+    c, _ = gw
+    sid = c.post("/api/sessions", json={}, headers=ALICE).json()["sessionId"]
+    for bad in ("", "   ", "x" * 61):
+        resp = c.patch(f"/api/sessions/{sid}", json={"title": bad}, headers=ALICE)
+        assert resp.status_code == 400, f"{bad!r} → {resp.status_code} {resp.text}"
+        assert resp.json()["error"]["code"] == "BAD_REQUEST"
+    # 恰好 60 字符合法
+    ok = c.patch(f"/api/sessions/{sid}", json={"title": "x" * 60}, headers=ALICE)
+    assert ok.status_code == 200 and len(ok.json()["title"]) == 60
+    # 缺 title 字段 → 请求体校验失败，统一 400（main.py _validation_handler）
+    assert c.patch(f"/api/sessions/{sid}", json={}, headers=ALICE).status_code == 400
+
+
+def test_session_rename_isolation(gw) -> None:
+    """越权重命名他人会话 → 404 SESSION_NOT_FOUND（与不存在同码），且对方标题不变。"""
+    c, _ = gw
+    sid = c.post("/api/sessions", json={"title": "alice 的会话"}, headers=ALICE).json()["sessionId"]
+    resp = c.patch(f"/api/sessions/{sid}", json={"title": "bob 改的"}, headers=BOB)
+    assert resp.status_code == 404, resp.text
+    assert resp.json()["error"]["code"] == "SESSION_NOT_FOUND"
+    assert c.get(f"/api/sessions/{sid}", headers=ALICE).json()["title"] == "alice 的会话"
+    # 不存在的会话同样 404
+    assert c.patch("/api/sessions/s_nope", json={"title": "x"}, headers=ALICE).status_code == 404
+
+
+def test_session_rename_survives_restart(gw) -> None:
+    """清掉内存注册表（等价进程重启）后改名仍持久：列表 / 详情从库恢复新标题。"""
+    c, _ = gw
+    sid = c.post("/api/sessions", json={"title": "原标题"}, headers=ALICE).json()["sessionId"]
+    assert c.patch(f"/api/sessions/{sid}", json={"title": "改名后"}, headers=ALICE).status_code == 200
+    c.app.state.registry.sessions.clear()
+    listed = c.get("/api/sessions", headers=ALICE).json()["items"]
+    assert next(i for i in listed if i["sessionId"] == sid)["title"] == "改名后"
+    assert c.get(f"/api/sessions/{sid}", headers=ALICE).json()["title"] == "改名后"
+
+
 def test_delete_project_removes_sessions(gw) -> None:
     c, _ = gw
     pid = _project(c, ALICE)["id"]

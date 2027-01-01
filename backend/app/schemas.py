@@ -13,6 +13,11 @@ class SessionCreateRequest(BaseModel):
     projectId: str | None = None
 
 
+class SessionPatchRequest(BaseModel):
+    # 会话重命名（issue #12）：trim 后 1–60 字符，空/超长 400 BAD_REQUEST
+    title: str
+
+
 class ProjectCreateRequest(BaseModel):
     name: str
     description: str = ""

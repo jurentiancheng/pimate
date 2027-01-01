@@ -127,6 +127,22 @@ class SessionRegistry:
     def list_public(self) -> list[dict[str, Any]]:
         return [s.to_public(detail=True) for s in self.sessions.values()]
 
+    # -------------------------------------------------------------------- 重命名
+    async def rename(self, session_id: str, user_id: str | None, title: str) -> AgentSession:
+        """就地改标题（issue #12）：只更新库行与内存会话，不重启 pi 子进程。
+
+        归属校验复用 get_for_user（进程里没有就从库恢复，越权/不存在同 404）。
+        """
+        session = await self.get_for_user(session_id, user_id)
+        if self.db is not None:
+            await self.db.execute(  # type: ignore[attr-defined]
+                "update sessions set title = %s, updated_at = now() where id = %s and user_id = %s",
+                (title, session_id, user_id or "local"),
+            )
+        session.title = title
+        session.touch()
+        return session
+
     # -------------------------------------------------------------------- 删除
     async def delete(self, session_id: str, user_id: str | None = None) -> None:
         session = self.sessions.get(session_id)

@@ -286,6 +286,25 @@ def test_messages_endpoint_returns_history_after_restart(client: TestClient) -> 
     assert messages[0]["role"] == "user"
 
 
+def test_rename_persists_in_database(client: TestClient) -> None:
+    """重命名（issue #12）落库：清掉内存注册表后，列表 / 详情仍读到新标题。"""
+    headers = _h("henry")
+    sid = client.post("/api/sessions", headers=headers, json={"title": "原标题"}).json()["sessionId"]
+
+    resp = client.patch(f"/api/sessions/{sid}", json={"title": "新标题"}, headers=headers)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["title"] == "新标题"
+
+    client.app.state.registry.sessions.clear()  # 等价于重启后端
+    listed = client.get("/api/sessions", headers=headers).json()["items"]
+    assert next(i for i in listed if i["sessionId"] == sid)["title"] == "新标题"
+    # 越权改名 404，且原标题不被篡改
+    other = _h("irene")
+    assert client.patch(f"/api/sessions/{sid}", json={"title": "x"}, headers=other).status_code == 404
+    detail = client.get(f"/api/sessions/{sid}/detail", headers=headers).json()
+    assert detail["title"] == "新标题"
+
+
 def test_connection_pool_not_exhausted(client: TestClient) -> None:
     """回归：_run_sync 曾在 try 里 return，导致连接永不还池（8 次请求后全挂）。"""
     for _ in range(12):
