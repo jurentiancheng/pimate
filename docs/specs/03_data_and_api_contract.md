@@ -1,8 +1,8 @@
 ---
 title: 数据模型与接口契约（as-built 基线）
-status: ✅ 基线 v1.7（2026-12-31，与代码一致；v1.4 项目文件上传：新增 `POST /api/projects/{pid}/files/upload`，issue #16；v1.5 会话搜索：`GET /api/sessions` 加 `q` 参数，issue #15；v1.6 会话导出 Markdown 注记，issue #13，无端点变化；v1.7 会话重命名：`PATCH /api/sessions/{sid}`，issue #12）
-version: v1.7
-date: 2026-12-31
+status: ✅ 基线 v1.8（2027-01-01，与代码一致；v1.4 项目文件上传：新增 `POST /api/projects/{pid}/files/upload`，issue #16；v1.5 会话搜索：`GET /api/sessions` 加 `q` 参数，issue #15；v1.6 会话导出 Markdown 注记，issue #13，无端点变化；v1.7 会话重命名：`PATCH /api/sessions/{sid}`，issue #12；v1.8 项目归档：`PATCH /api/projects/{pid}` 加 `archived` 字段，issue #21）
+version: v1.8
+date: 2027-01-01
 scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘布局。设计理由见 docs/specs/02_architecture.md；产品口径见 docs/requirements/01_product_framework.md
 ---
 
@@ -16,7 +16,7 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 
 | 表 | 列 | 约束 / 索引 |
 |---|---|---|
-| `projects` | `id text pk`、`user_id text not null`、`name text not null`、`description text not null default ''`、`created_at`、`updated_at`、`archived_at`（未用，M2） | `idx_projects_user(user_id, updated_at desc)` |
+| `projects` | `id text pk`、`user_id text not null`、`name text not null`、`description text not null default ''`、`created_at`、`updated_at`、`archived_at`（issue #21 启用：归档时间，null=未归档） | `idx_projects_user(user_id, updated_at desc)` |
 | `sessions` | `id text pk`、`user_id text not null`、`title text not null default '新会话'`、`project_id text not null → projects(id) on delete cascade`、`app_id text not null default 'demo'`（**停写，M2 drop**）、`tenant_id text`（**停写**）、`created_at`、`updated_at`、`message_count int default 0` | `idx_sessions_user(user_id, app_id, updated_at desc)`（保留原索引名） |
 | `messages` | `id` 自增、`session_id → sessions(id) on delete cascade`、`seq int`、`role text`（`user`/`assistant`）、`content text`（脱敏后全文）、`created_at` | `unique(session_id, seq)` |
 | `runs` | `id text pk`（= SSE `runId`）、`session_id → sessions`、`request_id text`、`started_at`、`ended_at`、`stop_reason`、`model_provider`、`model_id`、`input_tokens`、`output_tokens`、`duration_ms`、`error_code`、`error_message` | `idx_runs_session(session_id, started_at)` |
@@ -33,6 +33,7 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | 默认项目「未归类」 | `POST /api/sessions` 不传 `projectId` 时落到当前用户的默认项目；id = `p_` + `sha256("<uid>:default")[:12]`，幂等（改名不重建）。`ProjectService.ensure_default` |
 | 归属 | 所有查询/写入都带 `user_id`（项目、会话、文档、文件）；越权与不存在同 `404 SESSION_NOT_FOUND` / `PROJECT_NOT_FOUND` / `FILE_NOT_FOUND` |
 | 项目删除 | 级联删会话（库）+ 关闭内存会话 + 删 `users/<uid>/projects/<pid>/` 目录 |
+| 项目归档 | `PATCH /api/projects/{pid}` `{archived: true/false}`（issue #21）：归档写 `archived_at=now()`、取消归档置 null；归档项目从 `GET /api/projects` 与 `GET /api/projects/{pid}` 隐藏（与不存在同 404），**不删数据**（会话/文档/目录保留，恢复后仍在）；默认项目「未归类」拒绝归档（400 `BAD_REQUEST`，`ensure_default` 兜底依赖它）；越权归档/恢复同 404 `PROJECT_NOT_FOUND` |
 | 会话删除 | 删库行（级联 messages/runs/events）+ 删磁盘三处：`pi-sessions/*_<sid>.jsonl`、`logs/<sid>.jsonl`、`agents/<sid>/`（失败只打日志，不回滚库里已删） |
 | 文档 / 文件 | **不建表**：`users/<uid>/projects/<pid>/docs/*.md` 即文档，其他文件是只读项目文件（文件即事实源） |
 | 文档名 | trim 1–80 字符，自动补 `.md`，拒 `/`、`\`、`..`、以 `.` 开头（`DOC_NAME_INVALID`）；重名 `DOC_EXISTS`（409） |
@@ -64,10 +65,10 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | 方法 | 路径 | 请求 | 响应 / 说明 |
 |---|---|---|---|
 | GET | `/api/health` | — | `{status,version,driver,effectiveDriver,pi,model,sessions,auth:{mode,hmac,schema,canWrite},skills,mcp,env,mcpErrors,piNote}`。`canWrite`：带合法 uid 时是否在写白名单，不带身份 `false`。`version` = 后端版本，取 `request.app.version`（与 `backend/app/main.py` 的 FastAPI 常量同源，不另存字符串），Desktop 关于页与诊断包 `meta.backendVersion` 用它 |
-| GET | `/api/projects` | — | `{items:[{id,name,description,createdAt,updatedAt}]}`（当前用户的） |
+| GET | `/api/projects` | — | `{items:[{id,name,description,createdAt,updatedAt,sourceDir,archivedAt}]}`（当前用户的；**隐藏归档项目**，issue #21） |
 | POST | `/api/projects` | `{name, description?}` | 201 单对象；`PROJECT_NAME_INVALID` 400 |
-| GET | `/api/projects/{pid}` | — | 单对象；404 `PROJECT_NOT_FOUND` |
-| PATCH | `/api/projects/{pid}` | `{name?, description?}` | 单对象；改说明会重启空闲会话 |
+| GET | `/api/projects/{pid}` | — | 单对象；404 `PROJECT_NOT_FOUND`（归档项目同 404） |
+| PATCH | `/api/projects/{pid}` | `{name?, description?, archived?}` | 单对象；改说明会重启空闲会话；`archived` 归档/取消归档（issue #21）：true 写 `archivedAt=now()`、false 置 null；归档项目从列表与单查隐藏但**可恢复**（PATCH 能读到归档行）；默认项目「未归类」归档 400 `BAD_REQUEST` |
 | DELETE | `/api/projects/{pid}` | — | 204（删库 + 内存会话 + 目录） |
 | GET | `/api/projects/{pid}/files` | — | `{items:[{path,name,kind:'dir'|'file',size?,children?}]}`（嵌套树，跳过 `.` 开头） |
 | POST | `/api/projects/{pid}/files/upload` | `multipart/form-data`：`file`（必填，≤2MB，默认 `UPLOAD_MAX_SIZE` 可配）+ `path`（可选，项目内相对目录，默认项目根；只收目录名，不收文件名） | 201 `{path,name,size}`；文件名服务端清理（去控制字符/路径分隔符、限 120 字符、重名追加 `-n`）；越界 400 `PATH_INVALID`；超 2MB 413 `PAYLOAD_TOO_LARGE`；空文件 400 `BAD_REQUEST` |
@@ -167,4 +168,5 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | 2026-12-31 | v1.5 | 会话搜索（issue #15）：`GET /api/sessions` 加可选参数 `q`，按标题 + 消息全文过滤（大小写不敏感；PG `ILIKE` / SQLite `LOWER`；`%`/`_` 字面匹配、参数化）；空串/纯空白不过滤；`user_id` 隔离不变；无库模式只按标题过滤。表结构无变化 |
 | 2026-12-31 | v1.6 | 会话导出 Markdown（issue #13）：**无端点/字段变化**；§2 加导出注记——前端取 `GET /api/sessions/{sid}` + `/messages` 在浏览器内拼 Markdown 并 Blob 下载，文件名 = 标题清理非法字符 + `.md`；规格见 `docs/design/04_ui_ux_design.md` §2.2（v1.7） |
 | 2026-12-31 | v1.7 | 会话重命名（issue #12）：§2 加 `PATCH /api/sessions/{sid}`（`{title}`，trim 后 1–60 字符，400 `BAD_REQUEST` / 404 `SESSION_NOT_FOUND`；只更新库与内存标题，不重启会话）；表结构/SSE 无变化 |
+| 2027-01-01 | v1.8 | 项目归档（issue #21）：`PATCH /api/projects/{pid}` 加 `archived?: boolean`（true 归档写 `archived_at=now()`、false 取消归档置 null）；`GET /api/projects` 响应加 `sourceDir`/`archivedAt` 并保持隐藏归档项目；§1.1 `archived_at` 列改为启用；§1.2 加「项目归档」业务规则（归档不删数据、可恢复、默认项目拒绝归档 400 `BAD_REQUEST`、越权同 404）；不新增端点/错误码 |
 

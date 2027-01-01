@@ -13,7 +13,7 @@ import secrets
 import shutil
 import unicodedata
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -55,6 +55,7 @@ class Project:
     root: Path
     managed_dir: Path
     source_dir: str | None = None
+    archived_at: datetime | None = None
 
     @property
     def instructions_path(self) -> Path:
@@ -171,6 +172,7 @@ class ProjectService:
         pid = str(row["id"])
         managed = self.settings.user_runtime(uid).projects_dir / pid
         source_dir = row.get("source_dir") or None
+        archived_at = row.get("archived_at")
         return Project(
             id=pid,
             user_id=uid,
@@ -181,6 +183,7 @@ class ProjectService:
             root=Path(source_dir) if source_dir else managed,
             managed_dir=managed,
             source_dir=source_dir,
+            archived_at=archived_at if isinstance(archived_at, datetime) else None,
         )
 
     @staticmethod
@@ -192,29 +195,41 @@ class ProjectService:
             "createdAt": project.created_at.isoformat(),
             "updatedAt": project.updated_at.isoformat(),
             "sourceDir": project.source_dir,
+            "archivedAt": project.archived_at.isoformat() if project.archived_at else None,
         }
 
     # ---------------------------------------------------------------- 查询
+    # 归档项目对外不可见（list/get 都过滤 archived_at），但内部要能按 id 读到（恢复路径）
+    _PROJECT_COLS = "id, user_id, name, description, created_at, updated_at, source_dir, archived_at"
+
     async def list(self, user_id: str) -> list[Project]:
         rows = await self.db.fetchall(
-            "select id, user_id, name, description, created_at, updated_at, source_dir from projects"
+            f"select {self._PROJECT_COLS} from projects"
             " where user_id = %s and archived_at is null order by updated_at desc",
             (user_id,),
         )
         return [self._project(r) for r in rows]
 
     async def get(self, user_id: str, project_id: str) -> Project:
+        project = await self._get_row(user_id, project_id, include_archived=False)
+        return project
+
+    async def _get_row(self, user_id: str, project_id: str, *, include_archived: bool) -> Project:
+        """按 id 读项目（带 user_id 隔离）。include_archived=False 时归档项目按不存在处理。"""
         if not PROJECT_ID_RE.match(project_id or ""):
             # 非法 id 不进 SQL，也统一按「不存在」处理（不泄露格式细节）
             raise ApiError("PROJECT_NOT_FOUND", f"项目不存在：{project_id}")
-        row = await self.db.fetchone(
-            "select id, user_id, name, description, created_at, updated_at, source_dir from projects"
-            " where id = %s and user_id = %s and archived_at is null",
-            (project_id, user_id),
-        )
+        sql = f"select {self._PROJECT_COLS} from projects where id = %s and user_id = %s"
+        if not include_archived:
+            sql += " and archived_at is null"
+        row = await self.db.fetchone(sql, (project_id, user_id))
         if not row:
             raise ApiError("PROJECT_NOT_FOUND", f"项目不存在：{project_id}")
         return self._project(row)
+
+    async def get_for_update(self, user_id: str, project_id: str) -> Project:
+        """归档/恢复路径专用：能读到归档行（否则归档后无法取消归档）；越权与不存在同 404。"""
+        return await self._get_row(user_id, project_id, include_archived=True)
 
     # ---------------------------------------------------------------- 写入
     async def create(
@@ -235,16 +250,39 @@ class ProjectService:
         return project
 
     async def update(
-        self, user_id: str, project_id: str, *, name: str | None = None, description: str | None = None
+        self,
+        user_id: str,
+        project_id: str,
+        *,
+        name: str | None = None,
+        description: str | None = None,
+        archived: bool | None = None,
     ) -> Project:
-        project = await self.get(user_id, project_id)
+        # 归档字段可能把项目置为不可见，读取走 include_archived 的内部方法；越权/不存在仍同 404
+        project = await self.get_for_update(user_id, project_id)
         new_name = project.name if name is None else validate_project_name(name)
         new_desc = project.description if description is None else (description or "")[:DESCRIPTION_MAX]
+        new_archived_at = project.archived_at
+        if archived is not None:
+            if archived:
+                if project.id == default_project_id(user_id):
+                    # 默认项目是「不传 projectId 新建会话」的兜底（ensure_default），归档会破坏该路径
+                    raise ApiError("BAD_REQUEST", "默认项目「未归类」不能归档")
+                new_archived_at = datetime.now(timezone.utc)
+            else:
+                new_archived_at = None
         await self.db.execute(
-            "update projects set name = %s, description = %s, updated_at = now() where id = %s and user_id = %s",
-            (new_name, new_desc, project_id, user_id),
+            "update projects set name = %s, description = %s, archived_at = %s, updated_at = now()"
+            " where id = %s and user_id = %s",
+            (new_name, new_desc, new_archived_at, project_id, user_id),
         )
-        updated = await self.get(user_id, project_id)
+        # 归档后 get() 会 404：统一走内部读取（归档/未归档都能拿到最新行）
+        try:
+            updated = await self.get(user_id, project_id)
+        except ApiError as exc:
+            if exc.code != "PROJECT_NOT_FOUND":
+                raise
+            updated = await self.get_for_update(user_id, project_id)
         if new_desc != project.description or new_name != project.name:
             self._ensure_dirs(updated)
             self.write_instructions(updated)
@@ -261,7 +299,7 @@ class ProjectService:
         """没有指定项目时的兜底「未归类」（docs/requirements/01_product_framework.md §3.8）：id 由 uid 派生，重复调用不会重复建。"""
         pid = default_project_id(user_id)
         row = await self.db.fetchone(
-            "select id, user_id, name, description, created_at, updated_at, source_dir from projects where id = %s",
+            f"select {self._PROJECT_COLS} from projects where id = %s",
             (pid,),
         )
         if row is None:

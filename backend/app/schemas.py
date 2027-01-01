@@ -28,6 +28,8 @@ class ProjectCreateRequest(BaseModel):
 class ProjectPatchRequest(BaseModel):
     name: str | None = None
     description: str | None = None
+    # 归档/取消归档（issue #21）：true 写 archived_at=now()，false 置 null；不传 = 不改
+    archived: bool | None = None
 
 
 class DocCreateRequest(BaseModel):

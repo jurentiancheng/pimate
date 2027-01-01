@@ -27,6 +27,12 @@ export interface SidebarProps {
   projectsLoading: boolean;
   projectsError: string | null;
   onReloadProjects: () => void;
+  /** issue #21：当前项目 id（默认项目「未归类」不允许归档，归档按钮禁用） */
+  defaultProjectId?: string | null;
+  /** issue #21：归档 / 取消归档项目 */
+  onArchiveProject?: (pid: string, archived: boolean) => void;
+  /** issue #21：归档操作错误提示（如默认项目拒绝归档） */
+  archiveError?: string | null;
   /** 当前项目（形态 1 = URL pid → lastProjectId → 第一项） */
   pid: string | null;
   onSelectProject: (pid: string) => void;
@@ -56,6 +62,9 @@ export interface SidebarProps {
   /** 会话重命名（issue #12）：就地编辑，保存调 PATCH /api/sessions/{sid} */
   onRenameSession: (sid: string, title: string) => Promise<void>;
   onSwitchUser: () => void;
+  /** issue #21：侧栏「显示已归档」切换（仅 local；归档项目默认隐藏） */
+  showArchivedProjects?: boolean;
+  onToggleShowArchived?: () => void;
 }
 
 /**
@@ -289,6 +298,11 @@ export default function Sidebar(p: SidebarProps) {
   }
 
   // ---------------------------------------------------------------- local：工作区 + 配置两段（design/11 §1.2）
+  // issue #21：归档项目默认隐藏；「显示已归档」开启时列出（带「已归档」标记，可恢复）
+  const visibleProjects = p.showArchivedProjects
+    ? p.projects
+    : p.projects.filter((proj) => !proj.archivedAt);
+  const hasArchived = p.projects.some((proj) => proj.archivedAt);
   return (
     <aside className="sidebar sidebar-local">
       {brandRow}
@@ -296,6 +310,18 @@ export default function Sidebar(p: SidebarProps) {
       <div className="sidebar-workspace">
         <div className="sidebar-workspace-head">
           <span className="workspace-title">工作区</span>
+          {hasArchived && p.onToggleShowArchived ? (
+            <button
+              type="button"
+              className="icon-btn"
+              title={p.showArchivedProjects ? '隐藏已归档项目' : '显示已归档项目'}
+              aria-label={p.showArchivedProjects ? '隐藏已归档项目' : '显示已归档项目'}
+              aria-pressed={Boolean(p.showArchivedProjects)}
+              onClick={p.onToggleShowArchived}
+            >
+              ⊟
+            </button>
+          ) : null}
           {pickable ? (
             <button
               type="button"
@@ -311,6 +337,7 @@ export default function Sidebar(p: SidebarProps) {
         </div>
         {searchBox}
         {p.pickError ? <div className="sidebar-workspace-err">{p.pickError}</div> : null}
+        {p.archiveError ? <div className="sidebar-workspace-err">{p.archiveError}</div> : null}
 
         <div className="sidebar-workspace-body">
           {p.projectsLoading ? (
@@ -322,17 +349,22 @@ export default function Sidebar(p: SidebarProps) {
                 ↻ 重试
               </button>
             </div>
-          ) : p.projects.length === 0 ? (
+          ) : visibleProjects.length === 0 ? (
             <div className="sidebar-workspace-empty">
-              还没有项目
+              {hasArchived ? '项目都已归档' : '还没有项目'}
               <br />
-              {pickable ? '点右上角文件夹图标选择本地目录' : '去项目页新建'}
+              {hasArchived
+                ? '点右上角 ⊟ 显示已归档项目'
+                : pickable
+                  ? '点右上角文件夹图标选择本地目录'
+                  : '去项目页新建'}
             </div>
           ) : (
-            p.projects.map((proj) => {
+            visibleProjects.map((proj) => {
               // issue #15：搜索态下全部项目展开，匹配结果一眼可见；否则跟随手风琴
               const open = searching || p.expandedPid === proj.id;
               const list = p.sessions.filter((s) => s.projectId === proj.id);
+              const isDefault = p.defaultProjectId != null && proj.id === p.defaultProjectId;
               return (
                 <div key={proj.id}>
                   <div className={`project-row ${p.pid === proj.id ? 'active' : ''}`}>
@@ -344,17 +376,30 @@ export default function Sidebar(p: SidebarProps) {
                       onClick={() => p.onToggleProject(proj.id)}
                     >
                       {proj.name}
+                      {proj.archivedAt ? <span className="project-archived-tag">已归档</span> : null}
                     </button>
                     <button
                       type="button"
                       className="project-add"
                       title={`在 ${proj.name} 新建会话`}
                       aria-label={`在 ${proj.name} 新建会话`}
-                      disabled={!p.canCreateSession || p.creatingSessionFor !== null}
+                      disabled={!p.canCreateSession || p.creatingSessionFor !== null || Boolean(proj.archivedAt)}
                       onClick={() => p.onAddSession(proj.id)}
                     >
                       <PlusIcon />
                     </button>
+                    {p.onArchiveProject ? (
+                      <button
+                        type="button"
+                        className="project-archive"
+                        title={proj.archivedAt ? `恢复项目 ${proj.name}` : `归档项目 ${proj.name}`}
+                        aria-label={proj.archivedAt ? `恢复项目 ${proj.name}` : `归档项目 ${proj.name}`}
+                        disabled={isDefault || p.creatingSessionFor !== null}
+                        onClick={() => p.onArchiveProject?.(proj.id, !proj.archivedAt)}
+                      >
+                        {proj.archivedAt ? '⟲' : '⊟'}
+                      </button>
+                    ) : null}
                   </div>
                   {p.newSessionErrorFor?.pid === proj.id ? (
                     <div className="bubble-error small pad">{p.newSessionErrorFor.error}</div>

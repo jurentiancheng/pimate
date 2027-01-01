@@ -75,7 +75,7 @@ function ProjectFormModal({
   );
 }
 
-/** 项目列表（docs/design/04_ui_ux_design.md §2.1）：卡片网格 + 新建/重命名/删除 */
+/** 项目列表（docs/design/04_ui_ux_design.md §2.1）：卡片网格 + 新建/重命名/归档/删除；issue #21 加「显示已归档」切换 */
 export default function ProjectsPage({
   projects,
   loading,
@@ -96,6 +96,8 @@ export default function ProjectsPage({
   const [deleting, setDeleting] = useState<ProjectItem | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  // issue #21：「显示已归档」切换（默认关）；开启时归档项目也列出，卡片带「已归档」标记
+  const [showArchived, setShowArchived] = useState(false);
 
   const create = async (v: FormValue) => {
     setSubmitting(true);
@@ -142,6 +144,23 @@ export default function ProjectsPage({
     }
   };
 
+  /** issue #21：归档 / 取消归档（PATCH archived）；成功后刷新列表与错误提示 */
+  const setArchived = async (project: ProjectItem, archived: boolean) => {
+    setSubmitting(true);
+    setFormError(null);
+    try {
+      await api.patchProject(project.id, { archived });
+      reload();
+    } catch (e) {
+      setFormError((e as Error).message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // 「显示已归档」开启时归档项目也列出；后端默认列表已过滤归档，这里只多收 archivedAt 有值的
+  const visible = showArchived ? projects : projects.filter((p) => !p.archivedAt);
+
   return (
     <div className="page">
       <header className="page-head">
@@ -149,17 +168,29 @@ export default function ProjectsPage({
           <h1>项目</h1>
           <p className="muted">每个项目有独立的会话、文档与文件</p>
         </div>
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={!canRequest}
-          onClick={() => {
-            setFormError(null);
-            setCreateOpen(true);
-          }}
-        >
-          <PlusIcon /> 新建项目
-        </button>
+        <div className="row gap">
+          {projects.some((p) => p.archivedAt) ? (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              aria-pressed={showArchived}
+              onClick={() => setShowArchived((v) => !v)}
+            >
+              {showArchived ? '隐藏已归档' : '显示已归档'}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!canRequest}
+            onClick={() => {
+              setFormError(null);
+              setCreateOpen(true);
+            }}
+          >
+            <PlusIcon /> 新建项目
+          </button>
+        </div>
       </header>
 
       {error ? (
@@ -187,9 +218,14 @@ export default function ProjectsPage({
             新建项目
           </button>
         </Empty>
+      ) : visible.length === 0 ? (
+        <Empty>
+          <div className="empty-title">没有可显示的项目</div>
+          <div className="muted small">项目都已归档；点「显示已归档」查看或恢复</div>
+        </Empty>
       ) : (
         <div className="project-grid">
-          {projects.map((p) => (
+          {visible.map((p) => (
             <article
               key={p.id}
               className="project-card"
@@ -204,6 +240,7 @@ export default function ProjectsPage({
                 <h2 className="ellipsis" title={p.name}>
                   {p.name}
                 </h2>
+                {p.archivedAt ? <span className="badge badge-neutral">已归档</span> : null}
                 <div className="card-menu-wrap">
                   <button
                     type="button"
@@ -227,6 +264,15 @@ export default function ProjectsPage({
                         }}
                       >
                         重命名
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuId(null);
+                          void setArchived(p, !p.archivedAt);
+                        }}
+                      >
+                        {p.archivedAt ? '取消归档' : '归档'}
                       </button>
                       <button
                         type="button"

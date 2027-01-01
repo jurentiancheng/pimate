@@ -140,7 +140,7 @@ export const createProject = (payload: { name: string; description?: string; sou
     body: JSON.stringify(payload),
   }).then(unwrap);
 
-export const patchProject = (pid: string, patch: { name?: string; description?: string }) =>
+export const patchProject = (pid: string, patch: { name?: string; description?: string; archived?: boolean }) =>
   request<ProjectItem | { item: ProjectItem }>(`/projects/${enc(pid)}`, {
     method: 'PATCH',
     body: JSON.stringify(patch),

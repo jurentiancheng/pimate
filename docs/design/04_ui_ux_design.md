@@ -1,8 +1,8 @@
 ---
 title: P0 UI/UE 设计：B/S 基本产品形态（项目 → 会话 → 文档 / 文件）
-status: ✅ 基线 v1.8（**总纲**：v1.2→design/09、v1.3→design/10；迭代 11（local 侧栏改版）→ `docs/design/11_app_sidebar.md`，本文件 §1.2 对 local 加指针；v1.6 会话搜索 issue #15；v1.7 会话导出 Markdown issue #13；v1.8 会话重命名 issue #12）
-version: v1.8
-date: 2026-12-31
+status: ✅ 基线 v1.9（**总纲**：v1.2→design/09、v1.3→design/10；迭代 11（local 侧栏改版）→ `docs/design/11_app_sidebar.md`，本文件 §1.2 对 local 加指针；v1.6 会话搜索 issue #15；v1.7 会话导出 Markdown issue #13；v1.8 会话重命名 issue #12；v1.9 项目归档 issue #21）
+version: v1.9
+date: 2027-01-01
 branch: liuxuan/dual-form（PR #5 已合并到工作区 HEAD ed89a7e）
 related: `docs/archive/2026-12-29_布局交互调整_方案.md`、`docs/requirements/01_product_framework.md`（v1.8 §3.5、§3.9、§九 迭代索引）、`docs/specs/03_data_and_api_contract.md`（v1.3）、`docs/design/09_model_providers.md`、`docs/design/10_desktop_packaging.md`、`docs/specs/09_model_providers.md`（v1.1）、`docs/specs/10_desktop_packaging.md`（v1.2）
 inputs: `docs/requirements/01_product_framework.md`（§3.3–§3.8、§4 P0 A1–A9）、`docs/requirements/09_model_providers.md`（I11–I17）、`docs/requirements/10_desktop_packaging.md`（I18–I26）、`docs/specs/03_data_and_api_contract.md`、`docs/specs/09_model_providers.md`、`docs/specs/10_desktop_packaging.md`、frontend/src（React 18 + Vite + react-router-dom v6，零 UI 库）、`docs/archive/35_m1_manual_verify.md`
@@ -219,7 +219,8 @@ page-head：h1「项目」/ 副标题「每个项目有独立的会话、文档�
 | 名称 | `project.name` | 16px / 600，1 行 ellipsis |
 | 说明 | `project.description` | 13px `--muted`，2 行 line-clamp；空则显示 `未填写说明`（斜体 muted） |
 | 更新时间 | `project.updatedAt`（无则 `updated_at`，按后端字段） | 12px `--muted`，相对时间 |
-| 更多操作 | — | 右上角 `⋯` 按钮 → 下拉两项：`重命名`、`删除`（点开不触发卡片跳转 `stopPropagation`） |
+| 更多操作 | — | 右上角 `⋯` 按钮 → 下拉三项：`重命名`、`归档`/`取消归档`（issue #21，`PATCH archived`）、`删除`（点开不触发卡片跳转 `stopPropagation`） |
+| 已归档标记 | `project.archivedAt`（issue #21） | 有值时名称旁显示 `已归档` 徽标（`.badge.badge-neutral`）；默认列表隐藏归档项目，头部 `显示已归档` 按钮（有归档项目时才出现）切换显示 |
 
 **新建 / 重命名 Modal**（同一个组件，`Modal` + `Field`）
 - `名称`：输入框，必填，trim 后 1–60 字，实时校验；表格外不做业务字段猜测。
@@ -564,6 +565,11 @@ tab 内容：
 | `onOpenSession` | `(sid: string) => void` | — | 是 | 点会话项 |
 | `onDeleteSession` | `(sid: string) => void` | — | 是 | 删除会话（调用方做二次确认） |
 | `onSwitchUser` | `() => void` | — | 是 | 打开切换用户 Modal |
+| `defaultProjectId` | `string \| null` | `null` | 否 | issue #21：默认项目「未归类」id；其归档按钮 `disabled` |
+| `onArchiveProject` | `(pid: string, archived: boolean) => void` | — | 否 | issue #21：项目行归档/取消归档（不传 = 不渲染归档按钮） |
+| `archiveError` | `string \| null` | `null` | 否 | issue #21：归档失败行内红字（如默认项目拒绝） |
+| `showArchivedProjects` | `boolean` | `false` | 否 | issue #21：「显示已归档」开启时归档项目也列出 |
+| `onToggleShowArchived` | `() => void` | — | 否 | issue #21：切换「显示已归档」（仅当存在归档项目时渲染按钮） |
 
 **ChatPage（v1.1 prop delta）**
 
@@ -696,6 +702,7 @@ tab 内容：
 | V10c | 文件上传（issue #16，形态 1 `/projects/:pid/files`） | 点 `上传` 选一个 <2MB 文件：Network `POST /api/projects/{pid}/files/upload` 201（multipart，form data 含 `file`）；树刷新后出现该文件；`Notice tone="ok"` 出现；选 >2MB 文件：不发请求，`Notice tone="error"` 含 `2MB`；上传中 `上传` 按钮 `disabled` |
 | V12 | 「导出 Markdown」（issue #13） | 会话页 `panel-head` 有 `导出 Markdown` 按钮；点击后 Network `GET /api/sessions/{sid}/messages` 200，浏览器下载文件名 = 标题清理非法字符 + `.md`；下载内容以 `# <标题>` 开头、按时间顺序含 `## 用户` / `## Pi` 角色标记；空会话点击不报错、下载文件仅含标题与元信息头 |
 | V13 | 侧栏会话重命名（issue #12，两形态通用） | hover 会话行出现 `✎`（`.session-rename`）；点击或双击标题进入编辑态（`.session-edit-input` 出现并聚焦）；改标题按 Enter → Network `PATCH /api/sessions/<sid>` body `{title}`、200；侧栏该行与聊天页头标题即时更新；刷新后仍为新标题；空标题 Enter 不发请求；Esc 取消不发请求 |
+| V14 | 项目归档（issue #21，local 项目页 + 侧栏） | `/projects` 卡片菜单有 `归档`；点击后 Network `PATCH /api/projects/{pid}` body 含 `"archived":true` 且 200；卡片消失、`GET /api/projects` 不再返回该项目；头部出现 `显示已归档` 按钮，点击后卡片带 `已归档` 徽标、菜单变 `取消归档`；取消归档后卡片恢复。侧栏项目行有 `归档项目 <name>` 按钮（默认项目 `未归类` 的按钮 `disabled`）；归档项目行 `＋ 新建会话` 按钮 `disabled`；侧栏 `显示已归档项目` 切换可见归档项目 |
 
 > 每轮取 10 条以内（V10 / V10b / V10c 三选一，按当轮页面）。
 
@@ -777,3 +784,4 @@ tab 内容：
 | 2026-12-31 | v1.6 | 会话搜索（issue #15）：§3.2 Sidebar 属性表加 `sessionQuery` / `onSessionQueryChange`；§7.1 加 V11、§7.2 加 W17（两形态共用判据）；实现 = 侧栏搜索框（防抖 250ms）+ `GET /api/sessions?q=`（契约 `docs/specs/03` v1.5） |
 | 2026-12-31 | v1.7 | 会话导出 Markdown（issue #13）：§2.2 交互表加「导出 Markdown」行（`panel-head` 按钮、前端拼 Markdown + Blob 下载、文件名清理规则、空会话可用）；§7.1 加 V12、§7.2 加 W18 判据（编号避开 #15 的 V11/W17）；契约注记见 `docs/specs/03_data_and_api_contract.md` §2（v1.6，不新增端点） |
 | 2026-12-31 | v1.8 | 会话重命名（issue #12）：§7.1 加 V13、§7.2 加 W19（侧栏会话行就地重命名判据，两形态通用，编号避开 #15/#13 的 V11/V12/W17/W18）；无路由/组件结构变化 |
+| 2027-01-01 | v1.9 | 项目归档（issue #21）：§2.1 卡片菜单加 `归档`/`取消归档` 与 `已归档` 徽标、头部 `显示已归档` 切换；§3.2 Sidebar 属性表加 `defaultProjectId` / `onArchiveProject` / `archiveError` / `showArchivedProjects` / `onToggleShowArchived`；§7.1 加 V14 判据（编号避开 #12 的 V13）；契约见 `docs/specs/03_data_and_api_contract.md` v1.8（`PATCH /api/projects/{pid}` 加 `archived` 字段，不新增端点） |

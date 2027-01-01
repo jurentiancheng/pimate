@@ -199,6 +199,68 @@ def test_delete_project_removes_sessions(gw) -> None:
     assert c.get(f"/api/sessions/{sid}", headers=ALICE).status_code == 404
 
 
+# ---------------------------------------------------------------- 项目归档（issue #21）
+def test_project_archive_and_restore(gw) -> None:
+    """归档：从列表消失 + archivedAt 有值 + 目录/会话保留；取消归档：重新出现、archivedAt 置 null。"""
+    c, cfg = gw
+    pid = _project(c, ALICE, "要归档的项目")["id"]
+    root = cfg.runtime_dir / "users" / "alice" / "projects" / pid
+    sid = c.post("/api/sessions", json={"projectId": pid}, headers=ALICE).json()["sessionId"]
+
+    archived = c.patch(f"/api/projects/{pid}", json={"archived": True}, headers=ALICE)
+    assert archived.status_code == 200, archived.text
+    body = archived.json()
+    assert body["archivedAt"], "归档后 archivedAt 应有值"
+    # 归档项目从列表消失、单查 404（与不存在同码）
+    assert all(p["id"] != pid for p in c.get("/api/projects", headers=ALICE).json()["items"])
+    assert c.get(f"/api/projects/{pid}", headers=ALICE).status_code == 404
+    # 归档不删数据：目录与其下会话都还在
+    assert (root / "AGENTS.md").is_file()
+    assert c.get(f"/api/sessions/{sid}", headers=ALICE).status_code == 200
+
+    # 取消归档：重新出现在列表，archivedAt 置 null
+    restored = c.patch(f"/api/projects/{pid}", json={"archived": False}, headers=ALICE)
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["archivedAt"] is None
+    items = c.get("/api/projects", headers=ALICE).json()["items"]
+    assert any(p["id"] == pid and p["archivedAt"] is None for p in items)
+    assert c.get(f"/api/projects/{pid}", headers=ALICE).status_code == 200
+
+
+def test_project_archive_isolation_and_default_rejected(gw) -> None:
+    """越权归档/取消归档同 404；默认项目「未归类」不允许归档（400，兜底路径依赖它）。"""
+    c, _ = gw
+    pid = _project(c, ALICE)["id"]
+    # bob 不能归档 alice 的项目
+    resp = c.patch(f"/api/projects/{pid}", json={"archived": True}, headers=BOB)
+    assert resp.status_code == 404
+    assert resp.json()["error"]["code"] == "PROJECT_NOT_FOUND"
+    # 归档自己的项目后 bob 也不能取消归档（恢复路径同样隔离）
+    assert c.patch(f"/api/projects/{pid}", json={"archived": True}, headers=ALICE).status_code == 200
+    assert c.patch(f"/api/projects/{pid}", json={"archived": False}, headers=BOB).status_code == 404
+
+    # 默认项目「未归类」拒绝归档（ensure_default 兜底依赖它）
+    default_pid = c.post("/api/sessions", json={}, headers=ALICE).json()["projectId"]
+    resp = c.patch(f"/api/projects/{default_pid}", json={"archived": True}, headers=ALICE)
+    assert resp.status_code == 400
+    assert resp.json()["error"]["code"] == "BAD_REQUEST"
+    # 默认项目仍在列表里
+    assert any(p["id"] == default_pid for p in c.get("/api/projects", headers=ALICE).json()["items"])
+
+
+def test_project_archive_keeps_docs_and_files(gw) -> None:
+    """归档只改可见性：项目内文档/文件不动（恢复后还在）。"""
+    c, cfg = gw
+    pid = _project(c, ALICE)["id"]
+    assert c.post(f"/api/projects/{pid}/docs", json={"name": "note"}, headers=ALICE).status_code == 201
+    assert c.patch(f"/api/projects/{pid}", json={"archived": True}, headers=ALICE).status_code == 200
+    docs_dir = cfg.runtime_dir / "users" / "alice" / "projects" / pid / "docs"
+    assert (docs_dir / "note.md").is_file()
+    assert c.patch(f"/api/projects/{pid}", json={"archived": False}, headers=ALICE).status_code == 200
+    doc = c.get(f"/api/projects/{pid}/docs/note", headers=ALICE)
+    assert doc.status_code == 200
+
+
 # ---------------------------------------------------------------- 路径校验
 def test_file_path_traversal_rejected(gw) -> None:
     """A5：`../`、绝对路径 → 400 PATH_INVALID；正常文件树只含本项目。"""
