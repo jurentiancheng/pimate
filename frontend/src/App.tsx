@@ -13,6 +13,7 @@ import NotFoundPage from './pages/NotFoundPage';
 import ProjectsPage from './pages/ProjectsPage';
 import SettingsPage from './pages/SettingsPage';
 import { useMediaQuery } from './useMediaQuery';
+import { useDebounced } from './useDebounced';
 import { confirmLeave } from './leaveGuard';
 import type { Health, ProjectItem, SessionSummary, SidecarState } from './types';
 
@@ -106,6 +107,9 @@ export default function App() {
   const [pickError, setPickError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [deletingSession, setDeletingSession] = useState<SessionSummary | null>(null);
+  // 侧栏会话搜索（issue #15）：防抖 250ms 后带 q 重新拉全量；清空恢复全部
+  const [sessionQuery, setSessionQuery] = useState('');
+  const debouncedSessionQuery = useDebounced(sessionQuery, 250);
   const [lastProjectId, setLastProjectId] = useState<string | null>(() =>
     localStorage.getItem(LAST_PROJECT_KEY),
   );
@@ -231,19 +235,23 @@ export default function App() {
       sortedProjects[0]?.id ??
       null;
 
+  /** issue #15：搜索态下没有可打开的会话（搜索结果被删后列表会刷新），删除确认取当前列表 */
+  const findSession = (sid: string) => sessions.find((s) => s.sessionId === sid) ?? null;
+
   const loadSessions = useCallback(async () => {
     if (!canRequest) return;
     setSessionsLoading(true);
     try {
-      // 迭代 11 H23：local 也取全量（侧栏按 projectId 分组）；B/S 本来就取全量
-      const res = await api.listSessions(null);
+      // 迭代 11 H23：local 也取全量（侧栏按 projectId 分组）；B/S 本来就取全量。
+      // issue #15：带搜索词时后端按标题 + 消息全文过滤（大小写不敏感）；清空词恢复全部
+      const res = await api.listSessions(null, debouncedSessionQuery || null);
       setSessions(res.items ?? []);
     } catch {
       setSessions([]);
     } finally {
       setSessionsLoading(false);
     }
-  }, [canRequest]);
+  }, [canRequest, debouncedSessionQuery]);
 
   useEffect(() => {
     void loadSessions();
@@ -433,6 +441,8 @@ export default function App() {
         sessions={sessions}
         sessionsLoading={sessionsLoading}
         activeSid={activeSid}
+        sessionQuery={sessionQuery}
+        onSessionQueryChange={setSessionQuery}
         creatingSession={creatingSession}
         canCreateSession={canRequest}
         newSessionError={sideError}
@@ -446,7 +456,7 @@ export default function App() {
         pickError={pickError}
         picking={picking}
         onOpenSession={openSession}
-        onDeleteSession={(sid) => setDeletingSession(sessions.find((s) => s.sessionId === sid) ?? null)}
+        onDeleteSession={(sid) => setDeletingSession(findSession(sid))}
         onSwitchUser={() => setSwitchOpen(true)}
       />
 

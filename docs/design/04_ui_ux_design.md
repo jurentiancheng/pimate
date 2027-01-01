@@ -1,8 +1,8 @@
 ---
 title: P0 UI/UE 设计：B/S 基本产品形态（项目 → 会话 → 文档 / 文件）
-status: ✅ 基线 v1.5（**总纲**：v1.2→design/09、v1.3→design/10；迭代 11（local 侧栏改版）→ `docs/design/11_app_sidebar.md`，本文件 §1.2 对 local 加指针）
-version: v1.5
-date: 2026-12-30
+status: ✅ 基线 v1.6（**总纲**：v1.2→design/09、v1.3→design/10；迭代 11（local 侧栏改版）→ `docs/design/11_app_sidebar.md`，本文件 §1.2 对 local 加指针；v1.6 会话搜索 issue #15）
+version: v1.6
+date: 2026-12-31
 branch: liuxuan/dual-form（PR #5 已合并到工作区 HEAD ed89a7e）
 related: `docs/archive/2026-12-29_布局交互调整_方案.md`、`docs/requirements/01_product_framework.md`（v1.8 §3.5、§3.9、§九 迭代索引）、`docs/specs/03_data_and_api_contract.md`（v1.3）、`docs/design/09_model_providers.md`、`docs/design/10_desktop_packaging.md`、`docs/specs/09_model_providers.md`（v1.1）、`docs/specs/10_desktop_packaging.md`（v1.2）
 inputs: `docs/requirements/01_product_framework.md`（§3.3–§3.8、§4 P0 A1–A9）、`docs/requirements/09_model_providers.md`（I11–I17）、`docs/requirements/10_desktop_packaging.md`（I18–I26）、`docs/specs/03_data_and_api_contract.md`、`docs/specs/09_model_providers.md`、`docs/specs/10_desktop_packaging.md`、frontend/src（React 18 + Vite + react-router-dom v6，零 UI 库）、`docs/archive/35_m1_manual_verify.md`
@@ -554,6 +554,8 @@ tab 内容：
 | `sessions` | `SessionInfo[]` | `[]` | 是 | 会话历史（形态 1 已按 pid 过滤；B/S 全部） |
 | `sessionsLoading` | `boolean` | `false` | 否 | 列表骨架 3 行 |
 | `activeSid` | `string \| null` | `null` | 否 | 高亮项 |
+| `sessionQuery` | `string` | `''` | 是 | 侧栏会话搜索词（issue #15）；受控，`''` = 不过滤 |
+| `onSessionQueryChange` | `(q: string) => void` | — | 是 | 搜索词变化（App 层防抖 250ms 后带 `q` 重拉 `GET /api/sessions`） |
 | `creatingSession` | `boolean` | `false` | 否 | `+ 新会话` 进行中（禁用） |
 | `canCreateSession` | `boolean` | `true` | 否 | `!canRequest` 时为 `false` |
 | `newSessionError` | `string \| null` | `null` | 否 | 头行下方行内红字 |
@@ -689,6 +691,7 @@ tab 内容：
 | V9 | 文档页 编辑→改一个字→不保存直接点另一文档 | 弹出离开确认；确认后原文件 `GET` 不含改动；点保存后 `GET` 含改动、徽标 `已保存` |
 | V10 | 新会话全局 + 折叠态 | 在 `/settings` 点 `+ 新会话`：Network `POST /api/sessions` body 含 `projectId`（= 当前/上次选中项目）且 201；URL `/projects/<pid>/chat/<sid>`；侧栏会话首项 `classList.contains('active')`；折叠态点 `+ 新会话` 后侧栏仍为 56（不自动展开）、成功跳转同左；在 docs 有未保存修改时点 `+ 新会话` 先弹确认，取消则**无** `POST /api/sessions` |
 | V10b | `/projects/:pid/files?path=../../etc/passwd` 与猜别人的 `:pid` | 前者预览区 `路径非法`；后者整页 `项目不存在` |
+| V11 | 侧栏会话搜索（issue #15，local 工作区头部 `.session-search`） | 输入关键词停止 250ms 后 Network `GET /api/sessions?q=<词>`；匹配项目自动展开且只剩命中会话；无匹配时各项目下显示 `没有匹配「<词>」的会话`；清空后恢复全量（无 `q` 请求）；控制台 error 0（完整判据见 §7.2 W17，两形态共用） |
 | V10c | 文件上传（issue #16，形态 1 `/projects/:pid/files`） | 点 `上传` 选一个 <2MB 文件：Network `POST /api/projects/{pid}/files/upload` 201（multipart，form data 含 `file`）；树刷新后出现该文件；`Notice tone="ok"` 出现；选 >2MB 文件：不发请求，`Notice tone="error"` 含 `2MB`；上传中 `上传` 按钮 `disabled` |
 
 > 每轮取 10 条以内（V10 / V10b / V10c 三选一，按当轮页面）。
@@ -707,6 +710,7 @@ tab 内容：
 | W8 | 无 uid / 非法 uid | 无头打开：`Notice` 标题 `未带身份`，无带 `X-User-Id` 的 `/api/*` 请求，页面可见空态（非空白）；`?uid=../etc`：红色横幅 `地址栏 uid 非法`，无 `/api/sessions` 请求 |
 | W9 | `?uid=bob` 新标签页 | 只看到 bob 的会话；手动打开 alice 的 `/chat/<sid>` → 空态 `会话不存在`，按钮 `返回会话` 指向 `/chat`（不白屏、无 5xx 文案） |
 | W10 | `/settings` 两形态回归 | 技能/MCP 页正常；`charlie`（不在 `WRITE_USER_IDS`）写按钮 disabled 或点击 403 → 横幅 §1.3-5，输入不丢 |
+| W17 | 侧栏会话搜索（issue #15，两形态共用 `.session-search`；编号避开 09 分册 W11–W16） | 侧栏有 `input.session-search-input[type=search][aria-label=搜索会话]`；输入关键词停止 250ms 后 Network 出现 `GET /api/sessions?q=<词>`（`q` 已 trim）；列表只剩匹配会话；无匹配时显示 `没有找到匹配「<词>」的会话`（B/S）/ 各项目下 `没有匹配「<词>」的会话`（local，且全部项目自动展开）；清空输入后 250ms 内恢复 `GET /api/sessions`（无 `q`）且列表全量；搜索期间列表为骨架态；控制台 error 0 |
 
 ### 7.3 模型供应商 tab（v1.2）→ 已拆出
 
@@ -765,3 +769,4 @@ tab 内容：
 | 2026-12-29 | v1.1 | 布局与交互调整（owner 5 条，方案 `docs/archive/2026-12-29_布局交互调整_方案.md` R1–R5 / Q1–Q5 按推荐）：§0 两形态视图；§1 shell 三图（形态 1 / B/S / 折叠 56px）；§1.1 新增 D-7–D-11；§1.2 侧栏两态 + 会话面板合并头行 + 全局 `+ 新会话`；§1.4 B/S 路由与旧路径重定向；§2.2 单列删轨迹、两形态差异表、「存为文档」仅形态 1；§2.3/2.4/2.6 标注仅形态 1；§3.1b 文件级 delta；§3.2 Sidebar / ChatPage 属性表；§3.3 CSS 增删；§4.2 56px 折叠与单列；§5 状态矩阵补 B/S 行；§6 F1–F9；§7 判据拆 7.1（V1–V10b）/ 7.2（W1–W10），V7 轨迹卡作废、V1 `select` 计数按形态拆；§8 H7 修订 + H9–H13；§9 补 4 条 v1.1 风险 |
 | 2026-12-30 | v1.4 | 拆分为总纲：v1.2 模型供应商 UI → `docs/design/09_model_providers.md`、v1.3 Desktop 第一期 UI → `docs/design/10_desktop_packaging.md`（同号分册）；新增「迭代 UI 索引」+ 旧 04 节号 → 新位置映射表；§1.1 的 D-12–D-28、§1.3 优先级 0、§1.5、§2.5.1–2.5.3、§2.7、§3.1c/d、§3.2 的 v1.2/v1.3 组件、§3.3/§4.2/§5 的 v1.2·v1.3 行、§7.3/7.4、§8 H14–H22、§9 的 v1.2·v1.3 条、§10 的 v1.2.x·v1.3 行全部迁出，原位留指针 |
 | 2026-12-30 | v1.5 | 迭代 11（local 侧栏改版）指针：顶部迭代 UI 索引加 11 行；§1.2 顶部加「local 以 `design/11` 为准（B/S 仍按本节）」；正文未改 |
+| 2026-12-31 | v1.6 | 会话搜索（issue #15）：§3.2 Sidebar 属性表加 `sessionQuery` / `onSessionQueryChange`；§7.1 加 V11、§7.2 加 W17（两形态共用判据）；实现 = 侧栏搜索框（防抖 250ms）+ `GET /api/sessions?q=`（契约 `docs/specs/03` v1.5） |
