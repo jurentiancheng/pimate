@@ -1,7 +1,7 @@
 ---
 title: P0 UI/UE 设计：B/S 基本产品形态（项目 → 会话 → 文档 / 文件）
-status: ✅ 基线 v1.9（**总纲**：v1.2→design/09、v1.3→design/10；迭代 11（local 侧栏改版）→ `docs/design/11_app_sidebar.md`，本文件 §1.2 对 local 加指针；v1.6 会话搜索 issue #15；v1.7 会话导出 Markdown issue #13；v1.8 会话重命名 issue #12；v1.9 项目归档 issue #21）
-version: v1.9
+status: ✅ 基线 v1.10（**总纲**：v1.2→design/09、v1.3→design/10；迭代 11（local 侧栏改版）→ `docs/design/11_app_sidebar.md`，本文件 §1.2 对 local 加指针；v1.6 会话搜索 issue #15；v1.7 会话导出 Markdown issue #13；v1.8 会话重命名 issue #12；v1.9 项目归档 issue #21；v1.10 会话列表消息预览 issue #22）
+version: v1.10
 date: 2027-01-01
 branch: liuxuan/dual-form（PR #5 已合并到工作区 HEAD ed89a7e）
 related: `docs/archive/2026-12-29_布局交互调整_方案.md`、`docs/requirements/01_product_framework.md`（v1.8 §3.5、§3.9、§九 迭代索引）、`docs/specs/03_data_and_api_contract.md`（v1.3）、`docs/design/09_model_providers.md`、`docs/design/10_desktop_packaging.md`、`docs/specs/09_model_providers.md`（v1.1）、`docs/specs/10_desktop_packaging.md`（v1.2）
@@ -127,7 +127,7 @@ owner 决定: Q1–Q5 全按 Atlas 推荐（终端/编程不进 P0；uid 维持�
 |---|---|---|
 | 品牌行 | `LogoMark` + 主标题 `Murre` + 副标题 `智能体工作台` + 右侧折叠按钮 `‹` | 点击 logo 回 `/projects`（形态 1）或 `/chat`（B/S）。**删掉**「Pi 智能体基座 / Demo 控制台」（`App.tsx:107-108`） |
 | 身份 | 一行：圆形字母头像（uid 首字母大写）+ `当前用户：<uid>` + 右侧 `切换` 按钮 | 形态 1（`local`）显示 `本地模式`，不显示切换；B/S 无 uid 时显示 `未带身份`（红字），`切换` 可用。`切换` 打开 Modal（见下） |
-| 会话面板（R3 合并） | **头行**：形态 1 = `[当前项目 <select>]` + `[+ 新会话]`；B/S = 标签 `会话` + `[+ 新会话]`。**主体** = 会话历史列表（默认视图）：项 = 标题（1 行 ellipsis）+ 相对时间，hover 出删除图标；空态见 §5 | 项目下拉：选项 = `GET /api/projects`（`updatedAt` 倒序），无「全部项目」项（项目页走底部导航）；当前值 = URL `pid` → `localStorage['murre.lastProjectId']`（仍在清单内）→ 第一项；清单为空时显示禁用占位 `默认项目（未归类）`（仅展示，不落库）。选项目 → `navigate('/projects/:pid/chat')` + 写 `murre.lastProjectId`。**`+ 新会话` 全局可用**（仅 `creatingSession`/`!canRequest` 禁用）：形态 1 目标项目 = 当前 `pid` → `lastProjectId`（仍在清单内）→ 不传 `projectId`（后端默认项目）；B/S 不传 `projectId`；成功后跳 `/projects/<pid>/chat/<sid>`（形态 1）或 `/chat/<sid>`（B/S）。当前页有未保存修改时**先确认**，取消则不建会话。失败在面板头下方行内红字，不清空页面。删除：二次确认 Modal → `DELETE /api/sessions/:sid`。当前会话高亮 `.session-item.active` |
+| 会话面板（R3 合并） | **头行**：形态 1 = `[当前项目 <select>]` + `[+ 新会话]`；B/S = 标签 `会话` + `[+ 新会话]`。**主体** = 会话历史列表（默认视图）：项 = 标题（1 行 ellipsis）+ 最后消息预览（`.session-preview`，1 行 ellipsis 小字 `--muted`，issue #22；`lastMessagePreview` 为 null/缺省时不渲染该行）+ 相对时间，hover 出删除图标；空态见 §5 | 项目下拉：选项 = `GET /api/projects`（`updatedAt` 倒序），无「全部项目」项（项目页走底部导航）；当前值 = URL `pid` → `localStorage['murre.lastProjectId']`（仍在清单内）→ 第一项；清单为空时显示禁用占位 `默认项目（未归类）`（仅展示，不落库）。选项目 → `navigate('/projects/:pid/chat')` + 写 `murre.lastProjectId`。**`+ 新会话` 全局可用**（仅 `creatingSession`/`!canRequest` 禁用）：形态 1 目标项目 = 当前 `pid` → `lastProjectId`（仍在清单内）→ 不传 `projectId`（后端默认项目）；B/S 不传 `projectId`；成功后跳 `/projects/<pid>/chat/<sid>`（形态 1）或 `/chat/<sid>`（B/S）。当前页有未保存修改时**先确认**，取消则不建会话。失败在面板头下方行内红字，不清空页面。删除：二次确认 Modal → `DELETE /api/sessions/:sid`。当前会话高亮 `.session-item.active` |
 | 底部导航 | 形态 1：`项目`(→`/projects`)、`设置`(→`/settings`)；B/S：只有 `设置` | 形态 1 的 `项目` 与 B/S 不渲染「项目」是 D-9 的硬约束 |
 
 **折叠态（56px）**：只渲染图标按钮，纵向排列，顺序 = 展开按钮 `›` → 品牌 logo → 头像（`title`=uid）→ `+ 新会话` → 会话（`≡`，点击 = 展开侧栏并停在会话面板，不跳路由）→ 项目（**仅形态 1**）→ 设置。每个图标必须有 `title` 与 `aria-label`（文字节点不渲染，不是 `opacity:0`）；**会话列表与项目下拉在折叠态不渲染**；点 `+ 新会话` 行为同展开态（含未保存确认）。折叠态下 `min-width: 0`，不出现横向滚动。
@@ -703,6 +703,7 @@ tab 内容：
 | V12 | 「导出 Markdown」（issue #13） | 会话页 `panel-head` 有 `导出 Markdown` 按钮；点击后 Network `GET /api/sessions/{sid}/messages` 200，浏览器下载文件名 = 标题清理非法字符 + `.md`；下载内容以 `# <标题>` 开头、按时间顺序含 `## 用户` / `## Pi` 角色标记；空会话点击不报错、下载文件仅含标题与元信息头 |
 | V13 | 侧栏会话重命名（issue #12，两形态通用） | hover 会话行出现 `✎`（`.session-rename`）；点击或双击标题进入编辑态（`.session-edit-input` 出现并聚焦）；改标题按 Enter → Network `PATCH /api/sessions/<sid>` body `{title}`、200；侧栏该行与聊天页头标题即时更新；刷新后仍为新标题；空标题 Enter 不发请求；Esc 取消不发请求 |
 | V14 | 项目归档（issue #21，local 项目页 + 侧栏） | `/projects` 卡片菜单有 `归档`；点击后 Network `PATCH /api/projects/{pid}` body 含 `"archived":true` 且 200；卡片消失、`GET /api/projects` 不再返回该项目；头部出现 `显示已归档` 按钮，点击后卡片带 `已归档` 徽标、菜单变 `取消归档`；取消归档后卡片恢复。侧栏项目行有 `归档项目 <name>` 按钮（默认项目 `未归类` 的按钮 `disabled`）；归档项目行 `＋ 新建会话` 按钮 `disabled`；侧栏 `显示已归档项目` 切换可见归档项目 |
+| V15 | 侧栏会话行最后消息预览（issue #22，两形态通用） | 有消息的会话行标题下方出现 `.session-preview`（单行 ellipsis、`--muted` 小字），文本 = `GET /api/sessions` 该项的 `lastMessagePreview`（≤80 字符）；空会话（无消息）行**无** `.session-preview` 节点；刷新后预览仍在（来自库，不依赖内存）；预览文本不含 Markdown 记号（`#`、`` ` ``、`**`）；hover 行时 `title` 属性 = 完整预览文本 |
 
 > 每轮取 10 条以内（V10 / V10b / V10c 三选一，按当轮页面）。
 
@@ -723,6 +724,7 @@ tab 内容：
 | W17 | 侧栏会话搜索（issue #15，两形态共用 `.session-search`；编号避开 09 分册 W11–W16） | 侧栏有 `input.session-search-input[type=search][aria-label=搜索会话]`；输入关键词停止 250ms 后 Network 出现 `GET /api/sessions?q=<词>`（`q` 已 trim）；列表只剩匹配会话；无匹配时显示 `没有找到匹配「<词>」的会话`（B/S）/ 各项目下 `没有匹配「<词>」的会话`（local，且全部项目自动展开）；清空输入后 250ms 内恢复 `GET /api/sessions`（无 `q`）且列表全量；搜索期间列表为骨架态；控制台 error 0 |
 | W18 | 「导出 Markdown」（issue #13，B/S） | 同 V12；下载文件名不含 `项目/文档/文件` 字样（标题本身除外）；越权会话（他人 sid）点击 → `.bubble-error` 提示导出失败，不白屏 |
 | W19 | 侧栏会话重命名（issue #12） | hover 会话行出现 `✎`（`.session-rename`）；点击或双击标题进入编辑态（`.session-edit-input` 出现并聚焦）；改标题按 Enter → Network `PATCH /api/sessions/<sid>` body `{title}`、200；侧栏该行与聊天页头标题即时更新；刷新后仍为新标题；空标题 Enter 不发请求；Esc 取消不发请求；越权（他人 sid）→ 404 且标题不变 |
+| W20 | 侧栏会话行最后消息预览（issue #22，B/S） | 同 V15；另：bob 标签页（`?uid=bob`）看不到 alice 会话的预览（列表本身隔离，预览随列表隔离）；`<768px` 抽屉态与折叠态不渲染预览行（折叠态本就不渲染会话列表） |
 
 ### 7.3 模型供应商 tab（v1.2）→ 已拆出
 
@@ -785,3 +787,4 @@ tab 内容：
 | 2026-12-31 | v1.7 | 会话导出 Markdown（issue #13）：§2.2 交互表加「导出 Markdown」行（`panel-head` 按钮、前端拼 Markdown + Blob 下载、文件名清理规则、空会话可用）；§7.1 加 V12、§7.2 加 W18 判据（编号避开 #15 的 V11/W17）；契约注记见 `docs/specs/03_data_and_api_contract.md` §2（v1.6，不新增端点） |
 | 2026-12-31 | v1.8 | 会话重命名（issue #12）：§7.1 加 V13、§7.2 加 W19（侧栏会话行就地重命名判据，两形态通用，编号避开 #15/#13 的 V11/V12/W17/W18）；无路由/组件结构变化 |
 | 2027-01-01 | v1.9 | 项目归档（issue #21）：§2.1 卡片菜单加 `归档`/`取消归档` 与 `已归档` 徽标、头部 `显示已归档` 切换；§3.2 Sidebar 属性表加 `defaultProjectId` / `onArchiveProject` / `archiveError` / `showArchivedProjects` / `onToggleShowArchived`；§7.1 加 V14 判据（编号避开 #12 的 V13）；契约见 `docs/specs/03_data_and_api_contract.md` v1.8（`PATCH /api/projects/{pid}` 加 `archived` 字段，不新增端点） |
+| 2027-01-01 | v1.10 | 会话列表消息预览（issue #22）：§1.2 会话面板行加「最后消息预览」描述（`.session-preview`，null 不渲染）；§7.1 加 V15、§7.2 加 W20 判据（编号避开 #21 的 V14 / #12 的 W19）；无路由/组件属性变化（预览数据来自 `GET /api/sessions` 的 `lastMessagePreview`，契约见 `docs/specs/03_data_and_api_contract.md` v1.9） |

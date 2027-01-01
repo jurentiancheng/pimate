@@ -862,6 +862,13 @@ pre,
   max-width: 100%;
 }
 
+/* issue #22：最后一条消息预览（标题与时间之间的小字单行，--muted） */
+.session-preview {
+  font-size: 11px;
+  color: var(--muted);
+  max-width: 100%;
+}
+
 .session-meta {
   font-size: 11px;
 }
