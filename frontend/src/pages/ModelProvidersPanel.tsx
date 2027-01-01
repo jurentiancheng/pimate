@@ -275,7 +275,7 @@ export default function ModelProvidersPanel({ readOnly = false }: { readOnly?: b
                 </div>
                 <div className="muted small">
                   {preset.models.length} 个模型：
-                  {preset.models.slice(0, 2).map((m) => m.id).join('、')}
+                  {preset.models.slice(0, 2).map((m) => m.name || m.id).join('、')}
                 </div>
                 {added ? (
                   <button type="button" className="btn btn-chip" disabled>
@@ -366,8 +366,8 @@ export default function ModelProvidersPanel({ readOnly = false }: { readOnly?: b
                         onChange={(e) => setModelChoice({ ...modelChoice, [p.id]: e.target.value })}
                       >
                         {p.models.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.id}
+                          <option key={m.id} value={m.id} title={m.id}>
+                            {m.name || m.id}
                           </option>
                         ))}
                       </select>
