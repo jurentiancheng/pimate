@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import * as api from '../api';
 import { Badge, Empty, Notice, Skeleton, Spinner } from '../components/ui';
@@ -8,6 +8,8 @@ import { useMediaQuery } from '../useMediaQuery';
 import type { ProjectFileNode } from '../types';
 
 const MAX_PREVIEW = 512 * 1024;
+/** 上传单文件上限（与后端 UPLOAD_MAX_SIZE 默认一致，issue #16）；前端先拦，后端 413 兜底 */
+const UPLOAD_MAX_SIZE = 2 * 1024 * 1024;
 
 interface TreeNode extends ProjectFileNode {
   children: TreeNode[];
@@ -107,6 +109,12 @@ export default function FilesPage() {
     message: string;
   } | null>(null);
 
+  // 上传状态（issue #16）
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadMsg, setUploadMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+  const uploadMsgTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const tree = useMemo(() => buildTree(files), [files]);
 
   const loadTree = useCallback(async () => {
@@ -125,6 +133,53 @@ export default function FilesPage() {
   useEffect(() => {
     void loadTree();
   }, [loadTree]);
+
+  // 上传消息 8s 后自动消失（issue #16）
+  const showUploadMsg = useCallback((tone: 'ok' | 'error', text: string) => {
+    setUploadMsg({ tone, text });
+    if (uploadMsgTimer.current) clearTimeout(uploadMsgTimer.current);
+    uploadMsgTimer.current = setTimeout(() => setUploadMsg(null), 8000);
+  }, []);
+
+  useEffect(() => () => {
+    if (uploadMsgTimer.current) clearTimeout(uploadMsgTimer.current);
+  }, []);
+
+  /** 上传入口（issue #16）：逐个上传选中文件；>2MB 前端先拦；成功后刷新文件树 */
+  const handleUpload = useCallback(
+    async (list: FileList | null) => {
+      if (!list || list.length === 0) return;
+      const files = Array.from(list);
+      // 目标目录 = 当前选中文件所在目录；未选中 = 项目根
+      const dir = selected ? selected.split('/').slice(0, -1).join('/') : '';
+      setUploading(true);
+      let okCount = 0;
+      const errors: string[] = [];
+      for (const f of files) {
+        if (f.size > UPLOAD_MAX_SIZE) {
+          errors.push(`${f.name}：超过 2MB 上限`);
+          continue;
+        }
+        try {
+          await api.uploadProjectFile(pid, f, dir);
+          okCount += 1;
+        } catch (e) {
+          const err = e as api.ApiError;
+          errors.push(`${f.name}：${err.message}`);
+        }
+      }
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (okCount > 0) {
+        await loadTree();
+        showUploadMsg('ok', `已上传 ${okCount} 个文件`);
+      }
+      if (errors.length > 0) {
+        showUploadMsg('error', `上传失败：${errors.join('；')}`);
+      }
+    },
+    [pid, selected, loadTree, showUploadMsg],
+  );
 
   const loadFile = useCallback(
     async (path: string) => {
@@ -189,8 +244,33 @@ export default function FilesPage() {
       <aside className="file-tree">
         <div className="panel-head">
           <span>文件</span>
-          <Badge tone="neutral">只读</Badge>
+          <span className="panel-head-actions">
+            <Badge tone="neutral">只读</Badge>
+            <button
+              type="button"
+              className="btn btn-ghost tiny"
+              disabled={uploading}
+              title={uploading ? '上传中…' : '上传文件到当前目录'}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {uploading ? <Spinner /> : '上传'}
+            </button>
+          </span>
         </div>
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          hidden
+          onChange={(e) => void handleUpload(e.target.files)}
+        />
+        {uploadMsg ? (
+          <div className="file-upload-msg">
+            <Notice tone={uploadMsg.tone} onClose={() => setUploadMsg(null)}>
+              {uploadMsg.text}
+            </Notice>
+          </div>
+        ) : null}
         <div className="file-tree-body">
           {loading ? (
             <div className="skeleton-stack">

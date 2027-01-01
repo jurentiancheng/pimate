@@ -184,6 +184,8 @@ class Settings:
     idle_timeout_sec: int = 900
     mcp_probe_timeout_sec: int = 60
     heartbeat_sec: int = 15
+    # 项目文件上传单文件上限（字节，issue #16）；超限 413 PAYLOAD_TOO_LARGE
+    upload_max_size: int = 2 * 1024 * 1024
 
     # 子进程 cwd（技能脚本的相对路径基准）；默认 agent-dir
     session_cwd: str = ""
@@ -348,6 +350,7 @@ class Settings:
             idle_timeout_sec=_env_int("PI_IDLE_TIMEOUT_SEC", 900),
             mcp_probe_timeout_sec=_env_int("PI_MCP_PROBE_TIMEOUT_SEC", 60),
             heartbeat_sec=_env_int("PI_HEARTBEAT_SEC", 15),
+            upload_max_size=_env_int("UPLOAD_MAX_SIZE", 2 * 1024 * 1024),
             session_cwd=_env("PI_SESSION_CWD", ""),
             pg_dsn=_env("PG_DSN", ""),
             pg_schema=_env("PG_SCHEMA", "agent_demo"),

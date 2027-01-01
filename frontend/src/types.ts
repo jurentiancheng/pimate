@@ -89,6 +89,13 @@ export interface ProjectFileContent {
   isText?: boolean;
 }
 
+/** 上传项目文件的响应（issue #16）：落盘后的相对路径、文件名与字节数 */
+export interface UploadResult {
+  path: string;
+  name: string;
+  size: number;
+}
+
 export interface SkillItem {
   name: string;
   description: string;

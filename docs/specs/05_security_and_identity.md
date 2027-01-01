@@ -55,6 +55,7 @@ related: docs/specs/02_architecture.md（§4 设计理由）、docs/specs/03_dat
 | 幂等查重 | `/openapi/v1/chat` 查重带 `sessions.user_id`（bob 拿 alice 的 `sessionId`+`requestId` → 404 而不是 409，不泄露存在性） |
 | 磁盘分层 | `users/<uid>/{projects/<pid>,agents/<sid>,pi-sessions,logs}`；目录 0700；跨用户不可读靠目录权限（同机 root 不承诺对抗，见 02 R5） |
 | 路径校验 | 所有文件/文档读写只在项目目录内解析：`..`/绝对路径 → 400 `PATH_INVALID`；符号链接指向目录外 → 403 `PATH_FORBIDDEN`；写文件只允许 `.md`（`FILE_NOT_WRITABLE`）；文件树隐藏 `.` 开头条目 |
+| 文件上传 | `POST /api/projects/{pid}/files/upload`（multipart，issue #16）：单文件 ≤2MB（`UPLOAD_MAX_SIZE` 可配，超限 413 `PAYLOAD_TOO_LARGE`）；目标目录与文件名都走项目内解析——目录参数同 `resolve` 校验（`..`/绝对路径 400，符号链接逃逸 403），文件名服务端清理（去控制字符与 `/`、`\`，限 120 字符，重名追加 `-n` 不覆盖）；上传文件 0600 落项目目录，归属仍按 `user_id` 隔离（越权 404） |
 | 内容安全 | 落库的 `messages.content` 与 `events.payload` 统一脱敏（`sk-*`、`Bearer`、JWT、DSN 口令），payload 超 64KB 截断；**`pi-sessions/*.jsonl` 与 `logs/<sid>.jsonl` 含原文不脱敏**（磁盘明文边界），删除会话时三处一并清除（失败只记日志） |
 | 文件权限口径 | 0600 只覆盖平台自己写的文件；pi 自建 jsonl 权限由 pi 决定，隔离靠目录 0700 |
 | 进程执行 | `PI_TOOLS=mcp__*`：pi 不下发 read/bash/edit/write，模型没有本地执行能力；放开属 P1（编程/终端）并必须先做沙箱 |
@@ -80,6 +81,7 @@ related: docs/specs/02_architecture.md（§4 设计理由）、docs/specs/03_dat
 | `/api/*` 配了 HMAC 密钥仍只认 `X-User-Id`；`/openapi/v1` 缺签/错签/过期/裸 hex → 401 | `gateway_accept.py` G2/G3 |
 | 跨用户 404（会话/项目/文件/文档/chat/delete）、幂等不泄露 | `gateway_accept.py` G5/G9；`backend/tests/test_projects.py` |
 | 路径穿越 400、符号链接逃逸 403 | `backend/tests/test_projects.py` |
+| 上传越权 404、超限 413、`..` 目录 400、空文件 400 | `backend/tests/test_projects.py`（issue #16） |
 | 删除会话清磁盘三处 | `gateway_accept.py` G8；`backend/tests/test_auth_history.py` |
 | 写权限 403、`canWrite` 语义 | `backend/tests/test_projects.py`；`gateway_accept.py` G7；界面走查 V1–V10（04 §7） |
 | 地址栏 uid 归一化/非法拒存 | `frontend/src/identity.test.ts`（5 例） |
