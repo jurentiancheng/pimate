@@ -228,6 +228,7 @@ type ProviderFormValue = {
 | W14 | 表单校验（写权限用户 `alice`） | 打开 `+ 新增供应商`：名称留空点 `添加` → 名称下 `.field-error` 且 Network **无** `POST /api/model-providers`；Base URL 填 `ftp://x` → `地址需以 http:// 或 https:// 开头`；模型行删空 → `至少填一个模型`；两行同 id → `模型 id 重复：<id>`；标识填 `Bad_ID` → 正则文案。四条都只出红字、不提交 |
 | W15 | 编辑态 Key 打码（I12） | 打开既有供应商 `编辑`：`input[type=password].value === '***'`；**不动 Key 直接保存** → Network `PATCH /api/model-providers/<id>` 请求体 `apiKey === '***'`；随后 `GET /api/model-providers` 响应与卡片 meta 行 `apiKey` 仍是 `***`；`document.body.innerText` 与所有请求/响应体不含 `sk-` 开头的字符串 |
 | W16 | 连通性测试三态（I14） | 点 `测试`：按钮立刻 `disabled` 且文案 `测试中…`，`.test-state` 出现 `Spinner`；错误 Key 的供应商 → `.test-state` 含 `失败` 与 `HTTP 401`；可用供应商 → 含 `连通` 与正整数 `ms`；测完按钮文案回 `测试`；`apiKey === ''` 的卡 `测试` 为 `disabled` 且 `title === '先填写 API Key'` |
+| W17 | 模型可读名（issue #31） | 模型 `<option>` 展示可读名：有 `name` 时显示 `name`，无则回退显示 `id`；`option.title` 保留完整 `id` 便于核对；预设快捷卡摘要 `N 个模型：…` 同步展示可读名（有 `name` 时显示 `name`，无则回退 `id`）；键盘：下拉聚焦后 ↑/↓ 可移动选项、Enter 确认、Esc 取消，焦点不丢失；`npm run typecheck` 通过；不新增依赖 |
 
 
 ## 8 交接注意（v1.2：H14–H17）
