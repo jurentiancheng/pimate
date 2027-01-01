@@ -82,6 +82,8 @@ export default function ChatPage({
   const [savingDoc, setSavingDoc] = useState(false);
   const [savedDocs, setSavedDocs] = useState<Record<string, string>>({});
   const [exporting, setExporting] = useState(false);
+  // 从历史消息分支（issue #28）：正在分支的消息 id → 防重复提交
+  const [forkingMsg, setForkingMsg] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const seenSeqRef = useRef<Set<number>>(new Set());
@@ -343,6 +345,29 @@ export default function ChatPage({
     }
   }, [session, sid, exporting]);
 
+  // 从这条消息分支新会话（issue #28）：复制 seq <= 该消息 seq 的消息到新会话并跳转。
+  // 只支持已落库的历史消息（id 形如 h_<seq>）——流式中的半截消息没有 seq、也不该进分支。
+  const forkFrom = useCallback(
+    async (m: Msg) => {
+      const sessionId = session?.sessionId ?? sid;
+      if (!sessionId || !m.id.startsWith('h_') || forkingMsg) return;
+      const upToSeq = Number(m.id.slice(2));
+      if (!Number.isInteger(upToSeq) || upToSeq <= 0) return;
+      setForkingMsg(m.id);
+      try {
+        const created = await api.forkSession(sessionId, upToSeq);
+        skipLoadRef.current = created.sessionId;
+        void onSessionsChanged();
+        navigate(isBS ? `/chat/${created.sessionId}` : `/projects/${pid}/chat/${created.sessionId}`);
+      } catch (e) {
+        setRunError(`分支失败：${(e as Error).message}`);
+      } finally {
+        setForkingMsg(null);
+      }
+    },
+    [session, sid, forkingMsg, navigate, isBS, pid, onSessionsChanged],
+  );
+
   const openSaveDoc = (m: Msg) => {
     setDocModal({ msgId: m.id, text: m.text });
     setDocName(`${(session?.title || '新文档').replace(/[\\/:*?"<>|]/g, '-')}-${fileStamp()}.md`);
@@ -476,6 +501,17 @@ export default function ChatPage({
                       >
                         复制
                       </button>
+                      {m.id.startsWith('h_') && sid ? (
+                        <button
+                          type="button"
+                          className="btn btn-link"
+                          title="从这条消息开始分支一个新会话（复制之前的消息，不含这条之后的内容）"
+                          disabled={Boolean(forkingMsg)}
+                          onClick={() => void forkFrom(m)}
+                        >
+                          {forkingMsg === m.id ? '分支中…' : '从此分支'}
+                        </button>
+                      ) : null}
                       {isBS ? null : savedDocs[m.id] ? (
                         <Link
                           className="btn btn-link"

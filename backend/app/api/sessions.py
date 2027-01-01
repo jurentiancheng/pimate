@@ -1,4 +1,4 @@
-"""会话端点：创建 / 列表 / 详情（含工具与模型调用记录）/ 重命名 / 重置 / 删除。
+"""会话端点：创建 / 列表 / 详情（含工具与模型调用记录）/ 重命名 / 分支 / 重置 / 删除。
 
 会话必须归属项目（docs/requirements/01_product_framework.md §3.7）：`POST /api/sessions {projectId}`；不传 projectId 落用户默认项目。
 """
@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
 
 from ..errors import ApiError
-from ..schemas import SessionCreateRequest, SessionPatchRequest
+from ..schemas import SessionCreateRequest, SessionForkRequest, SessionPatchRequest
 from ..services import history
 from .deps import current_user
 
@@ -140,6 +140,30 @@ async def reset_session(session_id: str, request: Request, uid: Uid) -> dict[str
             "update sessions set message_count = 0, updated_at = now() where id = %s", (session_id,)
         )
     return {"sessionId": session.id, "status": session.status, "messageCount": 0}
+
+
+@router.post("/sessions/{session_id}/fork", status_code=201)
+async def fork_session(
+    session_id: str, payload: SessionForkRequest, request: Request, uid: Uid
+) -> dict[str, Any]:
+    """从历史消息分支新会话（issue #28）。
+
+    复制原会话中 seq <= upToSeq 的消息到新会话（同项目、同用户）。只复制 messages 表
+    消息，不复制 pi 运行时文件——新会话首条消息时 pi 以新 --session-id 重建上下文，
+    模型不继承旧上下文是预期行为；运行中的会话可 fork，只取已落库消息；原会话不受影响。
+    """
+    db = request.app.state.db
+    if db is None:
+        raise ApiError("INTERNAL_ERROR", "未配置数据库，无法分支会话")
+    row = await history.fork_session(db, uid, session_id, payload.upToSeq)
+    created = row.get("created_at")
+    return {
+        "sessionId": row["id"],
+        "projectId": row.get("project_id"),
+        "title": row["title"],
+        "createdAt": created.isoformat() if hasattr(created, "isoformat") else created,
+        "messageCount": int(row.get("message_count") or 0),
+    }
 
 
 @router.get("/sessions/{session_id}/messages")
