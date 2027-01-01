@@ -61,6 +61,8 @@ export interface SidebarProps {
   onDeleteSession: (sid: string) => void;
   /** 会话重命名（issue #12）：就地编辑，保存调 PATCH /api/sessions/{sid} */
   onRenameSession: (sid: string, title: string) => Promise<void>;
+  /** 会话置顶 / 取消置顶（issue #24）：调 PATCH /api/sessions/{sid} {pinned} */
+  onPinSession?: (sid: string, pinned: boolean) => Promise<void>;
   onSwitchUser: () => void;
   /** issue #21：侧栏「显示已归档」切换（仅 local；归档项目默认隐藏） */
   showArchivedProjects?: boolean;
@@ -90,6 +92,7 @@ export default function Sidebar(p: SidebarProps) {
       onOpen={p.onOpenSession}
       onDelete={p.onDeleteSession}
       onRename={p.onRenameSession}
+      onPin={p.onPinSession}
       onCloseNav={p.onCloseNav}
     />
   );
@@ -439,6 +442,7 @@ export default function Sidebar(p: SidebarProps) {
 /**
  * 会话行（issue #12）：默认点击打开；双击或按 ✎ 就地重命名。
  * 编辑态渲染 input（Enter 保存 / Esc 取消 / blur 保存），保存调 `PATCH /api/sessions/{sid}`。
+ * issue #24：置顶会话标题前显示 📌，hover 出置顶/取消置顶按钮（📌 / ⊘）。
  */
 function SessionRow({
   session: s,
@@ -447,6 +451,7 @@ function SessionRow({
   onOpen,
   onDelete,
   onRename,
+  onPin,
   onCloseNav,
 }: {
   session: SessionSummary;
@@ -455,6 +460,7 @@ function SessionRow({
   onOpen: (sid: string, pid?: string) => void;
   onDelete: (sid: string) => void;
   onRename: (sid: string, title: string) => Promise<void>;
+  onPin?: (sid: string, pinned: boolean) => Promise<void>;
   onCloseNav: () => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -501,6 +507,20 @@ function SessionRow({
     setDraft(s.title);
   };
 
+  const pinned = Boolean(s.pinnedAt);
+  const [pinBusy, setPinBusy] = useState(false);
+  const togglePin = async () => {
+    if (!onPin || pinBusy) return;
+    setPinBusy(true);
+    try {
+      await onPin(s.sessionId, !pinned);
+    } catch {
+      // 失败提示由 App 层横幅 / 侧栏错误统一处理，这里只解锁按钮
+    } finally {
+      setPinBusy(false);
+    }
+  };
+
   return (
     <div className={`session-item ${active ? 'active' : ''}`}>
       {editing ? (
@@ -538,7 +558,10 @@ function SessionRow({
             }}
             onDoubleClick={startEdit}
           >
-            <span className="session-title ellipsis">{s.title || '未命名会话'}</span>
+            <span className="session-title ellipsis">
+              {pinned ? <span className="session-pin-mark" title="已置顶">📌</span> : null}
+              {s.title || '未命名会话'}
+            </span>
             {s.lastMessagePreview ? (
               <span className="session-preview ellipsis" title={s.lastMessagePreview}>
                 {s.lastMessagePreview}
@@ -546,6 +569,19 @@ function SessionRow({
             ) : null}
             <span className="session-meta muted small">{relTime(s.updatedAt ?? s.createdAt)}</span>
           </button>
+          {onPin ? (
+            <button
+              type="button"
+              className="session-pin"
+              title={pinned ? '取消置顶' : '置顶会话'}
+              aria-label={pinned ? `取消置顶 ${s.title || s.sessionId}` : `置顶会话 ${s.title || s.sessionId}`}
+              aria-pressed={pinned}
+              disabled={pinBusy}
+              onClick={() => void togglePin()}
+            >
+              {pinned ? '⊘' : '📌'}
+            </button>
+          ) : null}
           <button
             type="button"
             className="session-rename"

@@ -38,7 +38,9 @@ create table if not exists sessions (
     tenant_id      text,
     created_at     timestamptz not null default now(),
     updated_at     timestamptz not null default now(),
-    message_count  int not null default 0
+    message_count  int not null default 0,
+    -- 会话置顶（issue #24）：置顶时间；NULL = 未置顶
+    pinned_at      timestamptz
 );
 -- 索引建在 _init_sync 里：老库要先补 app_id 列，DDL 里直接建会因缺列失败
 -- users / tokens 已随账号体系移除（docs/specs/02_architecture.md Q6）：_init_sync 会 drop 老库里的这两张表
@@ -124,6 +126,8 @@ class Database:
                 )
                 if cur.fetchone() is None:
                     cur.execute("alter table sessions add column if not exists project_id text")
+                # 老库补列：sessions.pinned_at（issue #24 会话置顶）
+                cur.execute("alter table sessions add column if not exists pinned_at timestamptz")
                 self._backfill_default_projects(cur)
                 cur.execute("alter table sessions alter column project_id set not null")
                 cur.execute(

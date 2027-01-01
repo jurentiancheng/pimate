@@ -378,6 +378,7 @@ async def list_sessions(
     # PG 与 SQLite 都支持这种相关标量子查询，无需方言分流。
     rows = await db.fetchall(
         f"""select s.id, s.title, s.project_id, s.created_at, s.updated_at, s.message_count,
+                  s.pinned_at,
                   coalesce(sum(r.input_tokens), 0) as input_tokens,
                   coalesce(sum(r.output_tokens), 0) as output_tokens,
                   count(r.id) as run_count,
@@ -386,7 +387,9 @@ async def list_sessions(
              from sessions s left join runs r on r.session_id = s.id
             {where}
             group by s.id
-            order by s.updated_at desc
+            -- 置顶优先（issue #24）：置顶会话在前，组内按 pinned_at desc；其余按 updated_at desc。
+            -- 空 pinned_at 在 PG（NULLS LAST 默认）与 SQLite（NULL 最小，desc 排最后）语义一致
+            order by (s.pinned_at is null) asc, s.pinned_at desc, s.updated_at desc
             limit %s""",
         tuple(params),
     )
@@ -394,6 +397,7 @@ async def list_sessions(
 
 
 def _session_row(r: dict[str, Any]) -> dict[str, Any]:
+    pinned_at = r.get("pinned_at")
     return {
         "sessionId": r["id"],
         "title": r["title"],
@@ -405,13 +409,15 @@ def _session_row(r: dict[str, Any]) -> dict[str, Any]:
         "tokens": {"input": int(r["input_tokens"] or 0), "output": int(r["output_tokens"] or 0)},
         # issue #22：无消息的会话（子查询无行 → None）与空内容会话都输出 null，前端不渲染
         "lastMessagePreview": preview_text(r.get("last_message_content")),
+        # issue #24：置顶时间（ISO）；null/缺省 = 未置顶
+        "pinnedAt": pinned_at.isoformat() if pinned_at else None,
     }
 
 
 async def load_session(db: Database, user_id: str, session_id: str) -> dict[str, Any]:
     """取会话并校验归属；不存在与不属于当前用户统一 404。"""
     row = await db.fetchone(
-        "select id, title, project_id, created_at, updated_at, message_count"
+        "select id, title, project_id, created_at, updated_at, message_count, pinned_at"
         " from sessions where id = %s and user_id = %s",
         (session_id, user_id),
     )

@@ -9,7 +9,7 @@ from typing import Any
 
 from ..config import Settings
 from ..errors import ApiError
-from ..pi.session import AgentSession, new_session_id
+from ..pi.session import AgentSession, new_session_id, now_iso
 from .history import load_session
 from .projects import Project, ProjectService
 from .mcp import McpService
@@ -117,6 +117,9 @@ class SessionRegistry:
                 project=project,
             )
             self.sessions[session_id] = session
+        # 置顶状态从库读回（issue #24）：pinned_at 在 PG 是 datetime、SQLite 是 ISO 字符串，统一转 ISO
+        pinned = row.get("pinned_at")
+        session.pinned_at = pinned.isoformat() if hasattr(pinned, "isoformat") else pinned
         try:
             await session.start()
         except Exception:
@@ -140,6 +143,30 @@ class SessionRegistry:
                 (title, session_id, user_id or "local"),
             )
         session.title = title
+        session.touch()
+        return session
+
+    # -------------------------------------------------------------------- 置顶
+    async def set_pinned(self, session_id: str, user_id: str | None, pinned: bool) -> AgentSession:
+        """置顶 / 取消置顶（issue #24）：只更新库行与内存会话，不重启 pi 子进程。
+
+        置顶写 pinned_at=now()，取消置 null；归属校验复用 get_for_user（越权/不存在同 404）。
+        """
+        session = await self.get_for_user(session_id, user_id)
+        if self.db is not None:
+            if pinned:
+                await self.db.execute(  # type: ignore[attr-defined]
+                    "update sessions set pinned_at = now(), updated_at = now()"
+                    " where id = %s and user_id = %s",
+                    (session_id, user_id or "local"),
+                )
+            else:
+                await self.db.execute(  # type: ignore[attr-defined]
+                    "update sessions set pinned_at = null, updated_at = now()"
+                    " where id = %s and user_id = %s",
+                    (session_id, user_id or "local"),
+                )
+        session.pinned_at = now_iso() if pinned else None
         session.touch()
         return session
 

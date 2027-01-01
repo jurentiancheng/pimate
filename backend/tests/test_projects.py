@@ -154,7 +154,7 @@ def test_session_rename_updates_title(gw) -> None:
 
 
 def test_session_rename_validation(gw) -> None:
-    """空 / 纯空白 / 超长（>60）→ 400 BAD_REQUEST；标题缺失 → 422（pydantic 校验）。"""
+    """空 / 纯空白 / 超长（>60）→ 400 BAD_REQUEST；只传 pinned 或空 body 幂等（issue #24）。"""
     c, _ = gw
     sid = c.post("/api/sessions", json={}, headers=ALICE).json()["sessionId"]
     for bad in ("", "   ", "x" * 61):
@@ -164,8 +164,14 @@ def test_session_rename_validation(gw) -> None:
     # 恰好 60 字符合法
     ok = c.patch(f"/api/sessions/{sid}", json={"title": "x" * 60}, headers=ALICE)
     assert ok.status_code == 200 and len(ok.json()["title"]) == 60
-    # 缺 title 字段 → 请求体校验失败，统一 400（main.py _validation_handler）
-    assert c.patch(f"/api/sessions/{sid}", json={}, headers=ALICE).status_code == 400
+    # 只传 pinned（title 可选，issue #24）→ 200 且标题不变
+    only_pin = c.patch(f"/api/sessions/{sid}", json={"pinned": True}, headers=ALICE)
+    assert only_pin.status_code == 200, only_pin.text
+    assert only_pin.json()["title"] == "x" * 60
+    # 空 body → 幂等返回当前状态（issue #24）
+    empty = c.patch(f"/api/sessions/{sid}", json={}, headers=ALICE)
+    assert empty.status_code == 200, empty.text
+    assert empty.json()["title"] == "x" * 60
 
 
 def test_session_rename_isolation(gw) -> None:

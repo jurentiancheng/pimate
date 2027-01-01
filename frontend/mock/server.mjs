@@ -134,6 +134,8 @@ function createSession(title, projectId) {
     messageCount: 0,
     // issue #22：最后一条消息预览（与 GET /api/sessions 的 lastMessagePreview 字段同形）
     lastMessagePreview: null,
+    // issue #24：置顶时间（ISO）；null = 未置顶
+    pinnedAt: null,
     pendingRestart: false,
     model: { provider: 'mock', id: 'mock-model', name: 'Mock Model' },
     pi: { pid: 40000 + sessionSeq, restarts: 0, uptimeSec: 12 },
@@ -448,7 +450,15 @@ const server = createServer(async (req, res) => {
       const items = [...sessions.values()]
         .filter((s) => !pid || s.projectId === pid)
         .filter((s) => !q || String(s.title || '').toLowerCase().includes(q))
-        .map((s) => ({ ...s, live: true, runCount: 0 }));
+        .map((s) => ({ ...s, live: true, runCount: 0 }))
+        // issue #24：置顶优先（与后端 list_sessions 排序一致）：置顶在前，组内 pinnedAt desc，其余按 createdAt desc
+        .sort((a, b) => {
+          const ap = a.pinnedAt ? 0 : 1;
+          const bp = b.pinnedAt ? 0 : 1;
+          if (ap !== bp) return ap - bp;
+          if (ap === 0) return String(b.pinnedAt).localeCompare(String(a.pinnedAt));
+          return String(b.createdAt).localeCompare(String(a.createdAt));
+        });
       return json(res, 200, { items });
     }
     if (path === '/api/sessions' && method === 'POST') {
@@ -482,9 +492,15 @@ const server = createServer(async (req, res) => {
       }
       if (method === 'PATCH') {
         const body = await readBody(req);
-        const title = String(body.title ?? '').trim();
-        if (!title || title.length > 60) return fail(res, 400, 'BAD_REQUEST', '标题不能为空且长度不能超过 60 字符');
-        s.title = title;
+        // issue #24：title / pinned 都可选（与后端 PATCH /api/sessions/{sid} 同形）
+        if (body.title !== undefined) {
+          const title = String(body.title ?? '').trim();
+          if (!title || title.length > 60) return fail(res, 400, 'BAD_REQUEST', '标题不能为空且长度不能超过 60 字符');
+          s.title = title;
+        }
+        if (body.pinned !== undefined) {
+          s.pinnedAt = body.pinned ? new Date().toISOString() : null;
+        }
         return json(res, 200, sessionView(s));
       }
       if (method === 'DELETE') {

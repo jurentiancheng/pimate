@@ -88,6 +88,8 @@ class AgentSession:
         self.resolved: ResolvedModel | None = None
         self.title = title or "未命名会话"
         self.client_id = client_id
+        # 会话置顶（issue #24）：置顶时间（ISO 字符串）；None = 未置顶。恢复会话时从库读回
+        self.pinned_at: str | None = None
 
         self.mode = "mock" if driver == "mock" else "live"
         self.degraded_from: str | None = None
@@ -386,6 +388,8 @@ class AgentSession:
             "resumed": self.resumed,
             "projectId": self.project_id,
             "instructionsHash": self.instructions_hash,
+            # 会话置顶（issue #24）：置顶时间（ISO）；null = 未置顶
+            "pinnedAt": self.pinned_at,
         }
         if detail:
             data["pendingRestart"] = self.pending_restart

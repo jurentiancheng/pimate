@@ -93,10 +93,21 @@ async def get_session(session_id: str, request: Request, uid: Uid) -> dict[str, 
 async def patch_session(
     session_id: str, payload: SessionPatchRequest, request: Request, uid: Uid
 ) -> dict[str, Any]:
-    title = payload.title.strip()
-    if not title or len(title) > 60:
-        raise ApiError("BAD_REQUEST", "标题不能为空且长度不能超过 60 字符")
-    session = await request.app.state.registry.rename(session_id, uid, title)
+    """PATCH 会话（issue #12 重命名 / #24 置顶）：title / pinned 都可选，至少改一项。
+
+    只传 title 时不动置顶状态；只传 pinned 时不动标题；空 body 返回当前状态（幂等）。
+    """
+    registry = request.app.state.registry
+    if payload.title is not None:
+        title = payload.title.strip()
+        if not title or len(title) > 60:
+            raise ApiError("BAD_REQUEST", "标题不能为空且长度不能超过 60 字符")
+        session = await registry.rename(session_id, uid, title)
+    else:
+        # 不改标题：get_for_user 做归属校验（越权/不存在同 404），并让进程外会话从库恢复
+        session = await registry.get_for_user(session_id, uid)
+    if payload.pinned is not None:
+        session = await registry.set_pinned(session_id, uid, payload.pinned)
     return session.to_public(detail=True)
 
 

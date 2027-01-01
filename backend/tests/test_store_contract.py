@@ -20,7 +20,7 @@ EXPECTED_COLUMNS: dict[str, set[str]] = {
     "projects": {"id", "user_id", "name", "description", "created_at", "updated_at", "archived_at", "source_dir"},
     "sessions": {
         "id", "user_id", "title", "project_id", "app_id", "tenant_id",
-        "created_at", "updated_at", "message_count",
+        "created_at", "updated_at", "message_count", "pinned_at",
     },
     "messages": {"id", "session_id", "seq", "role", "content", "created_at"},
     "runs": {
