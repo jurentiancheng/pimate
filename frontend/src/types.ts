@@ -64,6 +64,8 @@ export interface ProjectItem {
   updatedAt?: string;
   /** 迭代 11：绑定的本地项目目录（绝对路径）；没有绑定 = null */
   sourceDir?: string | null;
+  /** issue #21：归档时间（ISO）；null = 未归档。归档项目不出现在默认列表 */
+  archivedAt?: string | null;
 }
 
 /** 项目文件树节点；children 只在 kind === 'dir' 时有意义 */

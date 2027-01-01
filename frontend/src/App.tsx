@@ -107,6 +107,9 @@ export default function App() {
   const [pickError, setPickError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [deletingSession, setDeletingSession] = useState<SessionSummary | null>(null);
+  // issue #21：项目归档——「显示已归档」切换（侧栏与项目页各自一份，互不影响）与归档错误提示
+  const [showArchivedProjects, setShowArchivedProjects] = useState(false);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
   // 侧栏会话搜索（issue #15）：防抖 250ms 后带 q 重新拉全量；清空恢复全部
   const [sessionQuery, setSessionQuery] = useState('');
   const debouncedSessionQuery = useDebounced(sessionQuery, 250);
@@ -339,6 +342,22 @@ export default function App() {
     }
   };
 
+  /** issue #21：归档 / 取消归档项目（侧栏入口）；成功后重拉项目与会话，归档当前项目时跳转离开 */
+  const archiveProject = async (pid: string, archived: boolean) => {
+    setArchiveError(null);
+    try {
+      await api.patchProject(pid, { archived });
+      await loadProjects();
+      await loadSessions();
+      if (archived && pid === effectivePid) {
+        // 当前项目被归档：回到项目列表（归档项目不可再进入）
+        navigate('/projects');
+      }
+    } catch (e) {
+      setArchiveError((e as Error).message);
+    }
+  };
+
   const removeSession = async () => {
     if (!deletingSession) return;
     const sid = deletingSession.sessionId;
@@ -458,6 +477,11 @@ export default function App() {
         onOpenSession={openSession}
         onDeleteSession={(sid) => setDeletingSession(findSession(sid))}
         onSwitchUser={() => setSwitchOpen(true)}
+        defaultProjectId={projects.find((p) => p.name === '未归类')?.id ?? null}
+        onArchiveProject={(pid, archived) => void archiveProject(pid, archived)}
+        archiveError={archiveError}
+        showArchivedProjects={showArchivedProjects}
+        onToggleShowArchived={() => setShowArchivedProjects((v) => !v)}
       />
 
       <div className="main-col">

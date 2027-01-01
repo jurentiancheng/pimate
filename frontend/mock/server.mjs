@@ -29,6 +29,7 @@ const projects = new Map([
     description: '离线 mock 项目（文档与文件都在内存里）',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
+    archivedAt: null,
   }],
 ]);
 const docs = new Map(); // key: `${pid}/${name}` → content
@@ -301,7 +302,8 @@ const server = createServer(async (req, res) => {
 
     /* 项目 / 文档 / 文件（docs/requirements/01_product_framework.md §3.7）：内存实现，形状与真实后端一致 */
     if (path === '/api/projects') {
-      if (method === 'GET') return json(res, 200, { items: [...projects.values()] });
+      // 归档项目对外不可见（与真实后端一致，issue #21）
+      if (method === 'GET') return json(res, 200, { items: [...projects.values()].filter((p) => !p.archivedAt) });
       if (method === 'POST') {
         const body = await readBody(req);
         const name = String(body.name ?? '').trim();
@@ -313,6 +315,7 @@ const server = createServer(async (req, res) => {
           description: String(body.description ?? '').slice(0, 500),
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
+          archivedAt: null,
         };
         projects.set(project.id, project);
         docs.set(`${project.id}/README.md`, `# ${name}\n\n${project.description}\n`);
@@ -324,6 +327,10 @@ const server = createServer(async (req, res) => {
       const pid = decodeURIComponent(projectMatch[1]);
       const project = projects.get(pid);
       if (!project) return fail(res, 404, 'PROJECT_NOT_FOUND', `项目 ${pid} 不存在`);
+      // GET /api/projects/{pid} 单查：归档项目不可见（与列表一致）；PATCH 是归档/恢复入口，必须能读到归档行
+      if (project.archivedAt && method !== 'PATCH') {
+        return fail(res, 404, 'PROJECT_NOT_FOUND', `项目 ${pid} 不存在`);
+      }
       if (method === 'GET') return json(res, 200, project);
       if (method === 'PATCH') {
         const body = await readBody(req);
@@ -333,6 +340,10 @@ const server = createServer(async (req, res) => {
           project.name = name;
         }
         if (body.description !== undefined) project.description = String(body.description).slice(0, 500);
+        if (body.archived !== undefined) {
+          // 归档/取消归档（issue #21）：归档不删数据，其下会话与文档保留
+          project.archivedAt = body.archived ? new Date().toISOString() : null;
+        }
         project.updatedAt = new Date().toISOString();
         return json(res, 200, project);
       }

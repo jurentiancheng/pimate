@@ -92,7 +92,7 @@ create index if not exists idx_events_run on events(run_id, seq);
 create index if not exists idx_sessions_user on sessions(user_id, project_id, updated_at desc);
 """
 
-TIME_COLUMNS = {"created_at", "updated_at", "started_at", "ended_at"}
+TIME_COLUMNS = {"created_at", "updated_at", "started_at", "ended_at", "archived_at"}
 
 
 def _now_iso() -> str:

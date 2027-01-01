@@ -42,8 +42,11 @@ async def get_project(pid: str, request: Request, uid: Uid) -> dict[str, Any]:
 @router.patch("/projects/{pid}")
 async def patch_project(pid: str, payload: ProjectPatchRequest, request: Request, uid: Uid) -> dict[str, Any]:
     service = request.app.state.projects
-    project = await service.update(uid, pid, name=payload.name, description=payload.description)
+    project = await service.update(
+        uid, pid, name=payload.name, description=payload.description, archived=payload.archived
+    )
     # 项目说明（含项目名，都在 AGENTS.md 里）是会话系统提示的一部分：空闲会话就地重启以重新拷贝
+    # 归档不删数据，其下会话保留（docs/specs/03 §1.2「项目归档」）
     await request.app.state.registry.restart_project(pid)
     return service.public(project)
 

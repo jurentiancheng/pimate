@@ -2737,6 +2737,45 @@ button.preset-card {
   color: var(--error);
 }
 
+/* issue #21：项目行归档按钮 + 已归档标记 */
+.project-archive {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.project-archive:hover:not(:disabled) {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.project-archive:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.project-archived-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  border: 1px solid rgba(141, 149, 168, 0.26);
+  background: rgba(141, 149, 168, 0.12);
+  color: var(--muted);
+  font-size: 10.5px;
+  vertical-align: 1px;
+}
+
 @media (max-width: 1199px) {
   .project-sessions .session-meta {
     display: none;
