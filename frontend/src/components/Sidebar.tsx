@@ -539,6 +539,11 @@ function SessionRow({
             onDoubleClick={startEdit}
           >
             <span className="session-title ellipsis">{s.title || '未命名会话'}</span>
+            {s.lastMessagePreview ? (
+              <span className="session-preview ellipsis" title={s.lastMessagePreview}>
+                {s.lastMessagePreview}
+              </span>
+            ) : null}
             <span className="session-meta muted small">{relTime(s.updatedAt ?? s.createdAt)}</span>
           </button>
           <button

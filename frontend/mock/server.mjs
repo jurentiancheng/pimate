@@ -132,6 +132,8 @@ function createSession(title, projectId) {
     title: title || 'Web 试用会话',
     createdAt: new Date().toISOString(),
     messageCount: 0,
+    // issue #22：最后一条消息预览（与 GET /api/sessions 的 lastMessagePreview 字段同形）
+    lastMessagePreview: null,
     pendingRestart: false,
     model: { provider: 'mock', id: 'mock-model', name: 'Mock Model' },
     pi: { pid: 40000 + sessionSeq, restarts: 0, uptimeSec: 12 },
@@ -259,6 +261,9 @@ async function chatSse(res, session, message, requestId) {
     await sleep(EVENT_GAP_MS);
 
     session.messageCount += 2;
+    // issue #22：模拟后端把最后一条 assistant 消息压成纯文本预览（≤80 字符，超出加 …）
+    const flat = String(answer).replace(/\s+/g, ' ').trim();
+    session.lastMessagePreview = flat.length > 80 ? flat.slice(0, 80) + '…' : flat;
     frame(res, 'done', { seq: next(), runId, stopReason: 'stop', messageCount: session.messageCount });
   } catch (e) {
     frame(res, 'run_error', { seq: next(), runId, code: 'PI_PROTOCOL_ERROR', message: String(e), retryable: true });
@@ -458,6 +463,7 @@ const server = createServer(async (req, res) => {
       if (!s) return fail(res, 404, 'SESSION_NOT_FOUND', `会话 ${id} 不存在`);
       if (sessionMatch[2] === '/reset' && method === 'POST') {
         s.messageCount = 0;
+        s.lastMessagePreview = null;
         return json(res, 200, { ok: true });
       }
       if (method === 'GET') {
