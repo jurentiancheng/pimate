@@ -1,7 +1,7 @@
 ---
 title: 数据模型与接口契约（as-built 基线）
-status: ✅ 基线 v1.5（2026-12-31，与代码一致；v1.4 项目文件上传：新增 `POST /api/projects/{pid}/files/upload`，issue #16；v1.5 会话搜索：`GET /api/sessions` 加 `q` 参数，issue #15）
-version: v1.5
+status: ✅ 基线 v1.6（2026-12-31，与代码一致；v1.4 项目文件上传：新增 `POST /api/projects/{pid}/files/upload`，issue #16；v1.5 会话搜索：`GET /api/sessions` 加 `q` 参数，issue #15；v1.6 会话导出 Markdown 注记，issue #13，无端点变化）
+version: v1.6
 date: 2026-12-31
 scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘布局。设计理由见 docs/specs/02_architecture.md；产品口径见 docs/requirements/01_product_framework.md
 ---
@@ -93,6 +93,8 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | PATCH / DELETE | `/api/mcp/servers/{name}` | `{enabled?, exposure?, description?…}` | `MCP_NOT_FOUND` 404 |
 | POST | `/api/mcp/servers/{name}/reconnect` | `{}` | 重启会话子进程重连 |
 
+> **会话导出 Markdown 不新增端点**（issue #13，2026-12-31）：前端取 `GET /api/sessions/{sid}`（标题）+ `GET /api/sessions/{sid}/messages`（消息，已按 seq 排序、已脱敏），在浏览器内拼 Markdown 并经 Blob 触发下载；文件名 = 会话标题清理非法字符（`[\\/:*?"<>|]` 与首尾空白/点 → `-`，空则 `会话`）+ `.md`。空会话导出为仅含标题与元信息头的文件，不报错。规格见 `docs/design/04_ui_ux_design.md` §2.2。
+
 ## 3. 开放 API（`/openapi/v1/*`，对外部业务系统）
 
 鉴权：`X-User-Id` 必填；配了 `GATEWAY_HMAC_SECRET` 时必须带 `X-Auth-Ts` + `X-Auth-Sign: v1=<hex(hmac_sha256(secret, "<uid>\n<ts>"))>`（±300s，`v1=` 前缀必填），否则 401 `GATEWAY_SIG_INVALID`。限流：每 uid 60 req/min + 并发 SSE ≤4（进程内滑动窗口，单副本依赖）；体积：`message` ≤16KB、body ≤64KB（`Content-Length` 判定）；审计：`<runtime>/logs/openapi-audit-YYYYMMDD.jsonl` 每请求一行（`ts,requestId,userId,appId,method,path,status,runId,hmacOk,latencyMs,ip`；`appId` 键名遗留，值现为 projectId，M2 改名）。
@@ -162,4 +164,5 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | 2026-12-30 | v1.3 | Desktop 第一期 as-built：`GET /api/health` 响应加 `version`（= `request.app.version`，与 `backend/app/main.py` 同源），供关于页与诊断包 `meta.backendVersion` 使用（`docs/specs/10_desktop_packaging.md` §10 C10、`backend/app/api/health.py:87`）；其余端点/表/SSE 无变化 |
 | 2026-12-31 | v1.4 | 项目文件上传（issue #16）：§2 加 `POST /api/projects/{pid}/files/upload`（multipart，单文件 ≤2MB `UPLOAD_MAX_SIZE`，201 `{path,name,size}`）；§1.2 加「文件上传」业务规则（文件名清理/重名追加/0600）；§5 `PAYLOAD_TOO_LARGE` 补上传超限场景；安全说明见 `docs/specs/05_security_and_identity.md` §5 |
 | 2026-12-31 | v1.5 | 会话搜索（issue #15）：`GET /api/sessions` 加可选参数 `q`，按标题 + 消息全文过滤（大小写不敏感；PG `ILIKE` / SQLite `LOWER`；`%`/`_` 字面匹配、参数化）；空串/纯空白不过滤；`user_id` 隔离不变；无库模式只按标题过滤。表结构无变化 |
+| 2026-12-31 | v1.6 | 会话导出 Markdown（issue #13）：**无端点/字段变化**；§2 加导出注记——前端取 `GET /api/sessions/{sid}` + `/messages` 在浏览器内拼 Markdown 并 Blob 下载，文件名 = 标题清理非法字符 + `.md`；规格见 `docs/design/04_ui_ux_design.md` §2.2（v1.7） |
 

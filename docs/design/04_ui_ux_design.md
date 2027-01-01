@@ -1,7 +1,7 @@
 ---
 title: P0 UI/UE 设计：B/S 基本产品形态（项目 → 会话 → 文档 / 文件）
-status: ✅ 基线 v1.6（**总纲**：v1.2→design/09、v1.3→design/10；迭代 11（local 侧栏改版）→ `docs/design/11_app_sidebar.md`，本文件 §1.2 对 local 加指针；v1.6 会话搜索 issue #15）
-version: v1.6
+status: ✅ 基线 v1.7（**总纲**：v1.2→design/09、v1.3→design/10；迭代 11（local 侧栏改版）→ `docs/design/11_app_sidebar.md`，本文件 §1.2 对 local 加指针；v1.6 会话搜索 issue #15；v1.7 会话导出 Markdown issue #13）
+version: v1.7
 date: 2026-12-31
 branch: liuxuan/dual-form（PR #5 已合并到工作区 HEAD ed89a7e）
 related: `docs/archive/2026-12-29_布局交互调整_方案.md`、`docs/requirements/01_product_framework.md`（v1.8 §3.5、§3.9、§九 迭代索引）、`docs/specs/03_data_and_api_contract.md`（v1.3）、`docs/design/09_model_providers.md`、`docs/design/10_desktop_packaging.md`、`docs/specs/09_model_providers.md`（v1.1）、`docs/specs/10_desktop_packaging.md`（v1.2）
@@ -272,6 +272,7 @@ page-head：h1「项目」/ 副标题「每个项目有独立的会话、文档�
 | 未选会话直接输入 | URL 无 `:sid` 时，首次发送按上表建会话（形态 1 用 `pid`，B/S 不传 `projectId`）→ 跳带 sid 的 URL → 立即 `POST /api/chat` |
 | 回答「存为文档」 | **仅形态 1**。每条 assistant 消息（流结束且非流式中）底部操作行：`复制` + `存为文档`。点 `存为文档` 打开 Modal：`文档名` 输入（默认 `<会话标题或「新文档」>-<YYYYMMDD-HHmm>.md`，自动补 `.md`，校验规则同 §2.3）→ 提交 `POST /api/projects/{pid}/docs`（body：name + content=该条回答 markdown 原文）。成功后消息下方按钮变为 `已存为文档 · 打开`（链接 → `/projects/:pid/docs/<name>`）。失败留在 Modal 内 `Field error` |
 | 会话标题 | 侧栏项由会话列表接口返回的 `title`（空则 `未命名会话`） |
+| 导出 Markdown | 会话存在时 `panel-head` 右侧显示 `导出 Markdown` 按钮（流式输出中禁用）。点击 → `GET /api/sessions/{sid}/messages`（已按 seq 排序、已脱敏）→ 前端拼 Markdown（`# 标题` + 导出时间/会话 ID 元信息行 + 每条消息 `## 用户/Pi（时间）` + 内容用比自身更长的反引号围栏包裹，内容自带围栏不破坏格式）→ Blob 下载；文件名 = 标题清理非法字符（`[\\/:*?"<>|]` 与空白 → `-`，空则 `会话`，上限 80 字符）+ `.md`（`format.ts exportFileName`）。空会话导出为仅含标题与元信息头的文件，不报错；失败在 `.bubble-error` 行内提示。两形态一致（issue #13；契约注记见 `docs/specs/03_data_and_api_contract.md` §2） |
 | 错误 | 流中断：消息气泡下方 `.bubble-error` 一行 `消息发送失败：<message>` + `重试`；401 → 全局横幅 §1.3-4 |
 
 **三态**
@@ -693,6 +694,7 @@ tab 内容：
 | V10b | `/projects/:pid/files?path=../../etc/passwd` 与猜别人的 `:pid` | 前者预览区 `路径非法`；后者整页 `项目不存在` |
 | V11 | 侧栏会话搜索（issue #15，local 工作区头部 `.session-search`） | 输入关键词停止 250ms 后 Network `GET /api/sessions?q=<词>`；匹配项目自动展开且只剩命中会话；无匹配时各项目下显示 `没有匹配「<词>」的会话`；清空后恢复全量（无 `q` 请求）；控制台 error 0（完整判据见 §7.2 W17，两形态共用） |
 | V10c | 文件上传（issue #16，形态 1 `/projects/:pid/files`） | 点 `上传` 选一个 <2MB 文件：Network `POST /api/projects/{pid}/files/upload` 201（multipart，form data 含 `file`）；树刷新后出现该文件；`Notice tone="ok"` 出现；选 >2MB 文件：不发请求，`Notice tone="error"` 含 `2MB`；上传中 `上传` 按钮 `disabled` |
+| V12 | 「导出 Markdown」（issue #13） | 会话页 `panel-head` 有 `导出 Markdown` 按钮；点击后 Network `GET /api/sessions/{sid}/messages` 200，浏览器下载文件名 = 标题清理非法字符 + `.md`；下载内容以 `# <标题>` 开头、按时间顺序含 `## 用户` / `## Pi` 角色标记；空会话点击不报错、下载文件仅含标题与元信息头 |
 
 > 每轮取 10 条以内（V10 / V10b / V10c 三选一，按当轮页面）。
 
@@ -711,6 +713,7 @@ tab 内容：
 | W9 | `?uid=bob` 新标签页 | 只看到 bob 的会话；手动打开 alice 的 `/chat/<sid>` → 空态 `会话不存在`，按钮 `返回会话` 指向 `/chat`（不白屏、无 5xx 文案） |
 | W10 | `/settings` 两形态回归 | 技能/MCP 页正常；`charlie`（不在 `WRITE_USER_IDS`）写按钮 disabled 或点击 403 → 横幅 §1.3-5，输入不丢 |
 | W17 | 侧栏会话搜索（issue #15，两形态共用 `.session-search`；编号避开 09 分册 W11–W16） | 侧栏有 `input.session-search-input[type=search][aria-label=搜索会话]`；输入关键词停止 250ms 后 Network 出现 `GET /api/sessions?q=<词>`（`q` 已 trim）；列表只剩匹配会话；无匹配时显示 `没有找到匹配「<词>」的会话`（B/S）/ 各项目下 `没有匹配「<词>」的会话`（local，且全部项目自动展开）；清空输入后 250ms 内恢复 `GET /api/sessions`（无 `q`）且列表全量；搜索期间列表为骨架态；控制台 error 0 |
+| W18 | 「导出 Markdown」（issue #13，B/S） | 同 V12；下载文件名不含 `项目/文档/文件` 字样（标题本身除外）；越权会话（他人 sid）点击 → `.bubble-error` 提示导出失败，不白屏 |
 
 ### 7.3 模型供应商 tab（v1.2）→ 已拆出
 
@@ -770,3 +773,4 @@ tab 内容：
 | 2026-12-30 | v1.4 | 拆分为总纲：v1.2 模型供应商 UI → `docs/design/09_model_providers.md`、v1.3 Desktop 第一期 UI → `docs/design/10_desktop_packaging.md`（同号分册）；新增「迭代 UI 索引」+ 旧 04 节号 → 新位置映射表；§1.1 的 D-12–D-28、§1.3 优先级 0、§1.5、§2.5.1–2.5.3、§2.7、§3.1c/d、§3.2 的 v1.2/v1.3 组件、§3.3/§4.2/§5 的 v1.2·v1.3 行、§7.3/7.4、§8 H14–H22、§9 的 v1.2·v1.3 条、§10 的 v1.2.x·v1.3 行全部迁出，原位留指针 |
 | 2026-12-30 | v1.5 | 迭代 11（local 侧栏改版）指针：顶部迭代 UI 索引加 11 行；§1.2 顶部加「local 以 `design/11` 为准（B/S 仍按本节）」；正文未改 |
 | 2026-12-31 | v1.6 | 会话搜索（issue #15）：§3.2 Sidebar 属性表加 `sessionQuery` / `onSessionQueryChange`；§7.1 加 V11、§7.2 加 W17（两形态共用判据）；实现 = 侧栏搜索框（防抖 250ms）+ `GET /api/sessions?q=`（契约 `docs/specs/03` v1.5） |
+| 2026-12-31 | v1.7 | 会话导出 Markdown（issue #13）：§2.2 交互表加「导出 Markdown」行（`panel-head` 按钮、前端拼 Markdown + Blob 下载、文件名清理规则、空会话可用）；§7.1 加 V12、§7.2 加 W18 判据（编号避开 #15 的 V11/W17）；契约注记见 `docs/specs/03_data_and_api_contract.md` §2（v1.6，不新增端点） |

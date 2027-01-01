@@ -4,7 +4,7 @@ import * as api from '../api';
 import { Badge, Empty, Field, Modal, Notice } from '../components/ui';
 import { Markdown } from '../components/Markdown';
 import { SendIcon, StopIcon } from '../components/icons';
-import { DOC_NAME_ERROR, docFileName, errorHint, fileStamp, stopReasonText, timeStr } from '../format';
+import { DOC_NAME_ERROR, docFileName, errorHint, exportFileName, fileStamp, sessionMarkdown, stopReasonText, timeStr } from '../format';
 import { useProject } from '../components/ProjectLayout';
 import type { ChatEvent, RunRecord, SessionInfo } from '../types';
 
@@ -66,6 +66,7 @@ export default function ChatPage({
   const [docError, setDocError] = useState<string | null>(null);
   const [savingDoc, setSavingDoc] = useState(false);
   const [savedDocs, setSavedDocs] = useState<Record<string, string>>({});
+  const [exporting, setExporting] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const seenSeqRef = useRef<Set<number>>(new Set());
@@ -293,6 +294,31 @@ export default function ChatPage({
     setMessages((prev) => prev.map((m) => (m.streaming ? { ...m, streaming: false } : m)));
   }, []);
 
+  // 导出 Markdown（issue #13）：消息一律以库为准（GET /messages，已排序已脱敏），
+  // 不用内存态——流式中的半截消息与未落库内容不应进导出文件；空会话导出可用不报错。
+  const exportMarkdown = useCallback(async () => {
+    const sessionId = session?.sessionId ?? sid;
+    if (!sessionId || exporting) return;
+    setExporting(true);
+    try {
+      const { messages } = await api.getSessionMessages(sessionId);
+      const title = session?.title || '新会话';
+      const md = sessionMarkdown(title, messages, { sessionId });
+      const url = URL.createObjectURL(new Blob([md], { type: 'text/markdown;charset=utf-8' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = exportFileName(title);
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setRunError(`导出失败：${(e as Error).message}`);
+    } finally {
+      setExporting(false);
+    }
+  }, [session, sid, exporting]);
+
   const openSaveDoc = (m: Msg) => {
     setDocModal({ msgId: m.id, text: m.text });
     setDocName(`${(session?.title || '新文档').replace(/[\\/:*?"<>|]/g, '-')}-${fileStamp()}.md`);
@@ -348,9 +374,22 @@ export default function ChatPage({
         <section className="messages-card">
           <div className="panel-head">
             <span className="ellipsis">{session?.title || '新会话'}</span>
-            {lastRun?.stopReason ? (
-              <span className="muted small ellipsis">上一轮 {stopReasonText(lastRun.stopReason)}</span>
-            ) : null}
+            <span className="panel-head-actions">
+              {session ? (
+                <button
+                  type="button"
+                  className="btn btn-link"
+                  title="导出为 Markdown"
+                  disabled={exporting || streaming}
+                  onClick={() => void exportMarkdown()}
+                >
+                  {exporting ? '导出中…' : '导出 Markdown'}
+                </button>
+              ) : null}
+              {lastRun?.stopReason ? (
+                <span className="muted small ellipsis">上一轮 {stopReasonText(lastRun.stopReason)}</span>
+              ) : null}
+            </span>
           </div>
 
           <div className="messages" ref={messageListRef}>

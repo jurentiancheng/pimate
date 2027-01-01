@@ -43,6 +43,62 @@ export function fileStamp(ts: number = Date.now()): string {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
 }
 
+/** 导出文件名：会话标题清理非法字符（issue #13）。非法 → `-`，压缩连续 `-`，去首尾 `-`/空白/点，空则「会话」；上限 80 字符 */
+export function exportFileName(title: string): string {
+  let name = title.replace(/[\\/:*?"<>|\s]+/g, '-');
+  name = name.replace(/-{2,}/g, '-');
+  name = name.replace(/^[-.\s]+|[-.\s]+$/g, '');
+  if (!name) name = '会话';
+  return `${name.slice(0, 80)}.md`;
+}
+
+/** 会话导出 Markdown 的单条消息（docs/specs/03_data_and_api_contract.md §2 导出注记） */
+export interface ExportMessage {
+  role: string;
+  content: string;
+  at?: string;
+}
+
+function exportTime(at: string | undefined): string {
+  const t = at ? Date.parse(at) : Number.NaN;
+  if (!Number.isFinite(t)) return '';
+  return new Date(t).toLocaleString('sv-SE');
+}
+
+/**
+ * 会话导出 Markdown（issue #13）：按时间顺序输出 user/assistant 消息，角色标记清晰。
+ * 代码围栏用比内容更长的反引号串包裹，内容自带围栏也不会破坏导出格式；空会话导出为仅含标题与元信息头的文件。
+ */
+export function sessionMarkdown(
+  title: string,
+  messages: ExportMessage[],
+  meta: { exportedAt?: string; sessionId?: string } = {},
+): string {
+  const safeTitle = title.trim() || '新会话';
+  const lines: string[] = [`# ${safeTitle}`, ''];
+  const metaLine = [`导出时间：${meta.exportedAt ?? exportTime(new Date().toISOString())}`];
+  if (meta.sessionId) metaLine.push(`会话 ID：${meta.sessionId}`);
+  lines.push(metaLine.join(' · '), '');
+  if (!messages.length) {
+    lines.push('（本会话暂无消息）', '');
+    return lines.join('\n');
+  }
+  for (const m of messages) {
+    const who = m.role === 'user' ? '用户' : m.role === 'assistant' ? 'Pi' : m.role;
+    const at = exportTime(m.at);
+    lines.push(`## ${who}${at ? `（${at}）` : ''}`, '');
+    const content = m.content ?? '';
+    if (content) {
+      let fence = '```';
+      while (content.includes(fence)) fence += '`';
+      lines.push(`${fence}markdown`, content, fence, '');
+    } else {
+      lines.push('（空消息）', '');
+    }
+  }
+  return lines.join('\n');
+}
+
 export function timeStr(ts: number = Date.now()): string {
   const d = new Date(ts);
   const p = (n: number) => String(n).padStart(2, '0');
