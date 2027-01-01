@@ -1,7 +1,7 @@
 ---
 title: 迭代流程与文档规范（docs 即基线）
-status: ✅ 基线 v1.2（2026-12-30 对齐「迭代三件套同号」：迭代需求段落 `requirements/NN`、契约 `specs/NN`、UI `design/NN`）
-date: 2026-12-30
+status: ✅ 基线 v1.3（2027-01-01 §3 契约变更规则补「并行分支同改基线文档」条款：分支上不递增版本号/判据编号，合并时统一重排）
+date: 2027-01-01
 ---
 
 # 迭代流程与文档规范
@@ -58,7 +58,7 @@ date: 2026-12-30
 | commit / push / PR | 须 owner 明确指示；未获指示只留工作区改动，不动暂存区 |
 | 验收日志 | `docs/acceptance/e2e/**/*.log` 不入库（`.gitignore`）；截图 `*.png` 可入库；`/dist/`、`.dev-logs/`、`runtime/` 不入库 |
 | 密钥 | `.env` 永不入库；`models.json` 只写 `${PI_API_KEY}` |
-| 契约变更 | 先改 `docs/specs/03_data_and_api_contract.md` 并写影响面（调用方/脚本/测试），再改代码；同一提交对齐 |
+| 契约变更 | 先改 `docs/specs/03_data_and_api_contract.md` 并写影响面（调用方/脚本/测试），再改代码；同一提交对齐。**并行分支同时改同一基线文档时**：分支上不递增 frontmatter `version`、不占新 `I`/`V`/`W` 编号，只在变更记录表末尾追加一行（`pending` + `issue #N`）并以 `issue #N` 为正文锚点；合并到 main 时由合并者统一重排版本号与判据编号（规则见 `docs/conventions.md` §2） |
 | 破坏性迁移 | 先在 `06` §6 写清前置步骤（如 `pg_archive_userids.py`），再上默认行为 |
 | 外部依赖失败 | 不静默降级/改断言；贴证据链（直连复现）并标为外部项（如 `guanlang-kb`） |
 
@@ -97,3 +97,4 @@ date: 2026-12-30
 | 2026-12-29 | v1.0 | 首版：docs 重整为 01–08 基线 + docs/archive/ + e2e/；定迭代七环节、提交/写作/归档规则 |
 | 2026-12-29 | v1.1 | 按 `docs/conventions.md` 对齐：目录迁到 `docs/{requirements,specs,design,acceptance,_inbox}/`；过程稿一律 `docs/_inbox/YYYY-MM-DD_<主题>_<类型>.md`（原 `docs/NN_…` 写法删除）；引用统一带 `.md`；先句写明以 conventions 为唯一事实源 |
 | 2026-12-30 | v1.2 | 对齐「迭代三件套同号」（conventions §7）：环节 1/3 产出改为 `requirements/NN` / `specs/NN` / `design/NN`，01/04 降为总纲+索引；角色表标注 Pixel 停用（UI 判据 Atlas 写） |
+| 2027-01-01 | v1.3 | §3 契约变更规则补「并行分支同改基线文档」条款：分支上不递增版本号/判据编号、变更记录表末尾追加 `pending` 行、合并时统一重排（规则见 `docs/conventions.md` §2）；起因：12-31~01-01 五个 issue 并行开发，`docs/specs/03` 与 `docs/design/04` 版本号原地递增导致 PR #12/#13/#15/#21 合并时文档版本行反复冲突、需人工 renumber |
