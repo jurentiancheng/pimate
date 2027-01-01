@@ -17,6 +17,51 @@ from ..errors import ApiError
 
 MAX_PAYLOAD_BYTES = 64 * 1024
 
+# 会话列表的「最后一条消息预览」（issue #22）：纯文本截断上限
+PREVIEW_MAX_CHARS = 80
+
+# Markdown → 纯文本：预览不渲染 Markdown（避免格式噪音与注入），只留可读文本
+_RE_CODE_FENCE = re.compile(r"```.*?```", re.DOTALL)  # 围栏代码块整块剥掉
+_RE_INLINE_CODE = re.compile(r"`[^`\n]*`")  # 行内代码保留内容、去反引号
+_RE_IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")  # 图片语法剥掉
+_RE_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")  # 链接保留文字、去 URL
+_RE_BOLD = re.compile(r"\*\*([^*]+)\*\*")  # **加粗** 保留文字
+_RE_ITALIC = re.compile(r"(?<!\*)\*([^*\n]+)\*(?!\*)")  # *斜体* 保留文字
+_RE_STRIKE = re.compile(r"~~([^~]+)~~")  # ~~删除线~~ 保留文字
+_RE_HEADING = re.compile(r"^\s{0,3}#{1,6}\s*", re.MULTILINE)  # 标题井号
+_RE_QUOTE = re.compile(r"^\s{0,3}>\s?", re.MULTILINE)  # 引用尖括号
+_RE_LIST_MARKER = re.compile(r"^(\s*)(?:[-*+]|\d+[.)])\s+", re.MULTILINE)  # 列表符号
+_RE_TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$", re.MULTILINE)  # 表格分隔行整行剥掉
+_RE_TABLE_PIPES = re.compile(r"^\s*\|.*\|\s*$", re.MULTILINE)  # 表格行压成单元格文本
+_RE_WS = re.compile(r"\s+")
+
+
+def preview_text(content: str | None, limit: int = PREVIEW_MAX_CHARS) -> str | None:
+    """把消息内容压成单行纯文本预览：剥 Markdown 记号、折叠空白，截断至 limit（超出加 …）。
+
+    无内容（None / 空 / 全是记号）返回 None——调用方（list_sessions）据此输出 null。
+    """
+    if not content:
+        return None
+    text = content
+    text = _RE_CODE_FENCE.sub(" ", text)
+    text = _RE_INLINE_CODE.sub(lambda m: m.group(0)[1:-1], text)
+    text = _RE_IMAGE.sub(" ", text)
+    text = _RE_LINK.sub(lambda m: m.group(1), text)
+    text = _RE_BOLD.sub(lambda m: m.group(1), text)
+    text = _RE_ITALIC.sub(lambda m: m.group(1), text)
+    text = _RE_STRIKE.sub(lambda m: m.group(1), text)
+    text = _RE_HEADING.sub("", text)
+    text = _RE_QUOTE.sub("", text)
+    text = _RE_LIST_MARKER.sub(r"\1", text)
+    text = _RE_TABLE_SEP.sub(" ", text)
+    text = _RE_TABLE_PIPES.sub(lambda m: " ".join(c.strip() for c in m.group(0).strip().strip("|").split("|")), text)
+    text = _RE_WS.sub(" ", text).strip()
+    if not text:
+        return None
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
 # 落库前统一脱敏：key、token、数据库口令都不能进历史
 _REDACTIONS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"sk-[A-Za-z0-9_-]{6,}"), "sk-***"),
@@ -327,11 +372,16 @@ async def list_sessions(
             )
         params.extend([pattern, pattern])
     params.append(limit)
+    # 最后一条消息预览（issue #22）：相关子查询在聚合外按 session_id 取 seq 最大的消息内容，
+    # 与主查询同一条 SQL（无 N+1）；messages 有 (session_id, seq) 唯一约束，seq 最大即最新。
+    # PG 与 SQLite 都支持这种相关标量子查询，无需方言分流。
     rows = await db.fetchall(
         f"""select s.id, s.title, s.project_id, s.created_at, s.updated_at, s.message_count,
                   coalesce(sum(r.input_tokens), 0) as input_tokens,
                   coalesce(sum(r.output_tokens), 0) as output_tokens,
-                  count(r.id) as run_count
+                  count(r.id) as run_count,
+                  (select m.content from messages m where m.session_id = s.id
+                    order by m.seq desc limit 1) as last_message_content
              from sessions s left join runs r on r.session_id = s.id
             {where}
             group by s.id
@@ -352,6 +402,8 @@ def _session_row(r: dict[str, Any]) -> dict[str, Any]:
         "messageCount": int(r["message_count"] or 0),
         "runCount": int(r["run_count"] or 0),
         "tokens": {"input": int(r["input_tokens"] or 0), "output": int(r["output_tokens"] or 0)},
+        # issue #22：无消息的会话（子查询无行 → None）与空内容会话都输出 null，前端不渲染
+        "lastMessagePreview": preview_text(r.get("last_message_content")),
     }
 
 

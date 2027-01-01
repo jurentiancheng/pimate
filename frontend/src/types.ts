@@ -157,6 +157,8 @@ export interface SessionSummary {
   messageCount?: number;
   runCount?: number;
   tokens?: { input: number; output: number };
+  /** issue #22：最后一条消息的纯文本预览（≤80 字符，超出带 …）；无消息为 null/缺省，侧栏不渲染该行 */
+  lastMessagePreview?: string | null;
   live?: boolean;
   status?: string;
 }
