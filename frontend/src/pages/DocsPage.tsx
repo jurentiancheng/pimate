@@ -4,7 +4,8 @@ import * as api from '../api';
 import { Badge, Empty, Field, Modal, Notice, Skeleton, Spinner } from '../components/ui';
 import { DocIcon } from '../components/icons';
 import { Markdown } from '../components/Markdown';
-import { DOC_NAME_ERROR, docFileName } from '../format';
+import { DOC_NAME_ERROR, docFileName, operationErrorText, FLASH_OK_MS } from '../format';
+import { useFlash } from '../useFlash';
 import { confirmLeave, setLeaveGuard } from '../leaveGuard';
 import { useMediaQuery } from '../useMediaQuery';
 
@@ -33,6 +34,8 @@ export default function DocsPage() {
   const [creating, setCreating] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // issue #27：删除文档成功后的轻量提示（自动消失 + 可手动关闭）
+  const { flash: opFlash, show: showOpFlash, dismiss: dismissOpFlash } = useFlash(FLASH_OK_MS);
 
   const loadList = useCallback(async () => {
     if (!pid) return;
@@ -155,10 +158,12 @@ export default function DocsPage() {
       setDeleteOpen(false);
       setDirty(false);
       await loadList();
+      // issue #27：成功侧即时反馈（跳转后仍显示，2.5s 自动消失）
+      showOpFlash('已删除文档');
       navigate(`/projects/${pid}/docs`);
     } catch (e) {
       setDeleteOpen(false);
-      setSaveError((e as Error).message);
+      setSaveError(operationErrorText('删除文档', e));
     } finally {
       setDeleting(false);
     }
@@ -177,6 +182,14 @@ export default function DocsPage() {
 
   return (
     <div className="page doc-page">
+      {opFlash ? (
+        // issue #27：删除文档成功后的轻量提示（页面顶部，自动消失 + 可手动关闭）
+        <div className="page-flash">
+          <Notice tone="ok" onClose={dismissOpFlash} key={opFlash.seq}>
+            {opFlash.text}
+          </Notice>
+        </div>
+      ) : null}
       {narrow ? (
         <select
           className="mobile-picker"

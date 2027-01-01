@@ -154,6 +154,20 @@ export function errorHint(code: string): string {
   }
 }
 
+/**
+ * 操作结果即时反馈（issue #27）：把 API 错误转成「操作失败：<message>（<错误码>）」。
+ * code 缺失（非 ApiError，如 TypeError）时退化为纯 message，不拼空括号。
+ */
+export function operationErrorText(op: string, e: unknown): string {
+  const message = e instanceof Error ? e.message : String(e ?? '');
+  const code = (e as { code?: unknown } | null)?.code;
+  const suffix = typeof code === 'string' && code ? `（${code}）` : '';
+  return `${op}失败：${message}${suffix}`;
+}
+
+/** 成功提示自动消失时长（ms，issue #27）：2.5s 落在验收的 2–3s 区间 */
+export const FLASH_OK_MS = 2500;
+
 export function stopReasonText(reason: unknown): string {
   switch (reason) {
     case 'stop':
