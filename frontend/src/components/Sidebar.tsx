@@ -10,7 +10,7 @@ import {
   SwitchIcon,
   TrashIcon,
 } from './icons';
-import { relTime } from '../format';
+import { relTime, highlightSegments } from '../format';
 import type { ProjectItem, SessionSummary } from '../types';
 
 export interface SidebarProps {
@@ -89,6 +89,7 @@ export default function Sidebar(p: SidebarProps) {
       session={s}
       pid={pid}
       active={p.activeSid === s.sessionId}
+      query={p.sessionQuery}
       onOpen={p.onOpenSession}
       onDelete={p.onDeleteSession}
       onRename={p.onRenameSession}
@@ -448,6 +449,7 @@ function SessionRow({
   session: s,
   pid,
   active,
+  query,
   onOpen,
   onDelete,
   onRename,
@@ -457,6 +459,8 @@ function SessionRow({
   session: SessionSummary;
   pid?: string;
   active: boolean;
+  /** issue #36：当前搜索词（trim 后非空才高亮标题与预览中的命中词） */
+  query: string;
   onOpen: (sid: string, pid?: string) => void;
   onDelete: (sid: string) => void;
   onRename: (sid: string, title: string) => Promise<void>;
@@ -560,11 +564,27 @@ function SessionRow({
           >
             <span className="session-title ellipsis">
               {pinned ? <span className="session-pin-mark" title="已置顶">📌</span> : null}
-              {s.title || '未命名会话'}
+              {highlightSegments(s.title || '未命名会话', query).map((seg, i) =>
+                seg.hit ? (
+                  <mark key={i} className="search-hit">
+                    {seg.text}
+                  </mark>
+                ) : (
+                  seg.text
+                ),
+              )}
             </span>
             {s.lastMessagePreview ? (
               <span className="session-preview ellipsis" title={s.lastMessagePreview}>
-                {s.lastMessagePreview}
+                {highlightSegments(s.lastMessagePreview, query).map((seg, i) =>
+                  seg.hit ? (
+                    <mark key={i} className="search-hit">
+                      {seg.text}
+                    </mark>
+                  ) : (
+                    seg.text
+                  ),
+                )}
               </span>
             ) : null}
             <span className="session-meta muted small">{relTime(s.updatedAt ?? s.createdAt)}</span>

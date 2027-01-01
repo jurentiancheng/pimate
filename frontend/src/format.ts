@@ -99,6 +99,35 @@ export function sessionMarkdown(
   return lines.join('\n');
 }
 
+/** 搜索命中高亮片段（issue #36）：按查询词切分文本，命中标记 hit=true 由调用方套高亮样式 */
+export interface HighlightSegment {
+  text: string;
+  hit: boolean;
+}
+
+/**
+ * 搜索命中高亮（issue #36）：把 text 按 query 切分为片段数组，命中片段 hit=true。
+ * 大小写不敏感；query 先 trim、trim 后为空或 text 为空 → 返回单个未命中片段（调用方直接渲染原文）；
+ * query 中的正则特殊字符（`.*+?^${}()|[]\` 等）按字面量处理，不当正则用。
+ */
+export function highlightSegments(text: string, query: string): HighlightSegment[] {
+  const q = query.trim();
+  if (!q || !text) return [{ text, hit: false }];
+  const lowerText = text.toLowerCase();
+  const lowerQuery = q.toLowerCase();
+  const segments: HighlightSegment[] = [];
+  let cursor = 0;
+  let idx = lowerText.indexOf(lowerQuery, cursor);
+  while (idx !== -1) {
+    if (idx > cursor) segments.push({ text: text.slice(cursor, idx), hit: false });
+    segments.push({ text: text.slice(idx, idx + q.length), hit: true });
+    cursor = idx + q.length;
+    idx = lowerText.indexOf(lowerQuery, cursor);
+  }
+  if (cursor < text.length) segments.push({ text: text.slice(cursor), hit: false });
+  return segments;
+}
+
 export function timeStr(ts: number = Date.now()): string {
   const d = new Date(ts);
   const p = (n: number) => String(n).padStart(2, '0');

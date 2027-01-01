@@ -869,6 +869,14 @@ pre,
   max-width: 100%;
 }
 
+/* issue #36：搜索命中高亮（侧栏会话行标题/预览中的命中词，背景色标记） */
+.search-hit {
+  background: rgba(242, 176, 61, 0.28);
+  border-radius: 3px;
+  color: inherit;
+  padding: 0 1px;
+}
+
 .session-meta {
   font-size: 11px;
 }
