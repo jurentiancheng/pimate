@@ -14,7 +14,9 @@ import ProjectsPage from './pages/ProjectsPage';
 import SettingsPage from './pages/SettingsPage';
 import { useMediaQuery } from './useMediaQuery';
 import { useDebounced } from './useDebounced';
+import { useFlash } from './useFlash';
 import { confirmLeave } from './leaveGuard';
+import { FLASH_OK_MS, operationErrorText } from './format';
 import type { Health, ProjectItem, SessionSummary, SidecarState } from './types';
 
 const COLLAPSE_KEY = 'murre.sidebarCollapsed';
@@ -113,6 +115,8 @@ export default function App() {
   // 侧栏会话搜索（issue #15）：防抖 250ms 后带 q 重新拉全量；清空恢复全部
   const [sessionQuery, setSessionQuery] = useState('');
   const debouncedSessionQuery = useDebounced(sessionQuery, 250);
+  // 操作结果即时反馈（issue #27）：全局一次性成功提示（横幅区，自动消失 + 可手动关闭）
+  const { flash: opFlash, show: showOpFlash, dismiss: dismissOpFlash } = useFlash(FLASH_OK_MS);
   const [lastProjectId, setLastProjectId] = useState<string | null>(() =>
     localStorage.getItem(LAST_PROJECT_KEY),
   );
@@ -349,12 +353,14 @@ export default function App() {
       await api.patchProject(pid, { archived });
       await loadProjects();
       await loadSessions();
+      // issue #27：成功侧即时反馈
+      showOpFlash(archived ? '已归档' : '已取消归档');
       if (archived && pid === effectivePid) {
         // 当前项目被归档：回到项目列表（归档项目不可再进入）
         navigate('/projects');
       }
     } catch (e) {
-      setArchiveError((e as Error).message);
+      setArchiveError(operationErrorText(archived ? '归档' : '取消归档', e));
     }
   };
 
@@ -366,13 +372,15 @@ export default function App() {
       await api.deleteSession(sid);
       setDeletingSession(null);
       await loadSessions();
+      // issue #27：成功侧即时反馈
+      showOpFlash('已删除会话');
       if (activeSid === sid) {
         if (isBS) navigate('/chat', { replace: true });
         else if (targetPid) navigate(`/projects/${targetPid}/chat`, { replace: true });
       }
     } catch (e) {
       setDeletingSession(null);
-      setSideError((e as Error).message);
+      setSideError(operationErrorText('删除会话', e));
     }
   };
 
@@ -380,6 +388,8 @@ export default function App() {
   const renameSession = async (sid: string, title: string) => {
     await api.renameSession(sid, title);
     setSessions((prev) => prev.map((s) => (s.sessionId === sid ? { ...s, title } : s)));
+    // issue #27：成功侧即时反馈（失败仍由侧栏就地编辑行显示错误）
+    showOpFlash('已重命名');
   };
 
   /** 壳层「重试」：IPC 里壳层会清零重试计数并重启 sidecar（10 §4） */
@@ -531,6 +541,13 @@ export default function App() {
                 onClose={banner.tone === 'warn' ? () => setForbidden(false) : undefined}
               >
                 {banner.body}
+              </Notice>
+            </div>
+          ) : opFlash ? (
+            // 操作结果即时反馈（issue #27）：一次性成功提示，2.5s 自动消失、可手动关闭；不阻塞页面
+            <div className="main-banner">
+              <Notice tone="ok" onClose={dismissOpFlash} key={opFlash.seq}>
+                {opFlash.text}
               </Notice>
             </div>
           ) : null}

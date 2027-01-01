@@ -2868,3 +2868,12 @@ button.preset-card {
 .file-upload-msg .notice {
   margin: 0;
 }
+
+/* issue #27：页面内一次性成功提示（页头/工具条下方，自动消失 + 可手动关闭） */
+.page-flash {
+  padding: 8px 0 0;
+}
+
+.page-flash .notice {
+  margin: 0;
+}

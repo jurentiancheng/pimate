@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { docFileName, exportFileName, redactProviderError, sessionMarkdown } from './format.ts';
+import { docFileName, exportFileName, operationErrorText, redactProviderError, sessionMarkdown } from './format.ts';
 
 test('redactProviderError：Key 与 Bearer 一律打码', () => {
   assert.equal(redactProviderError('bad key sk-abcdef123456 for host'), 'bad key sk-*** for host');
@@ -74,4 +74,14 @@ test('sessionMarkdown：内容自带代码围栏不破坏导出格式', () => {
   assert.match(md, /````markdown/);
   assert.match(md, /```python\nprint\(1\)\n```/);
   assert.match(md, /````\s*$/m);
+});
+
+test('operationErrorText：带错误码的失败文案（issue #27 验收 1）', () => {
+  const apiErr = Object.assign(new Error('会话不存在：s_1'), { code: 'SESSION_NOT_FOUND' });
+  assert.equal(operationErrorText('删除会话', apiErr), '删除会话失败：会话不存在：s_1（SESSION_NOT_FOUND）');
+});
+
+test('operationErrorText：code 缺失时不拼空括号', () => {
+  assert.equal(operationErrorText('删除', new Error('network down')), '删除失败：network down');
+  assert.equal(operationErrorText('删除', new TypeError('Failed to fetch')), '删除失败：Failed to fetch');
 });

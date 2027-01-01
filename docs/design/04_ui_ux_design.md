@@ -706,6 +706,7 @@ tab 内容：
 | V14 | 项目归档（issue #21，local 项目页 + 侧栏） | `/projects` 卡片菜单有 `归档`；点击后 Network `PATCH /api/projects/{pid}` body 含 `"archived":true` 且 200；卡片消失、`GET /api/projects` 不再返回该项目；头部出现 `显示已归档` 按钮，点击后卡片带 `已归档` 徽标、菜单变 `取消归档`；取消归档后卡片恢复。侧栏项目行有 `归档项目 <name>` 按钮（默认项目 `未归类` 的按钮 `disabled`）；归档项目行 `＋ 新建会话` 按钮 `disabled`；侧栏 `显示已归档项目` 切换可见归档项目 |
 | V15 | 侧栏会话行最后消息预览（issue #22，两形态通用） | 有消息的会话行标题下方出现 `.session-preview`（单行 ellipsis、`--muted` 小字），文本 = `GET /api/sessions` 该项的 `lastMessagePreview`（≤80 字符）；空会话（无消息）行**无** `.session-preview` 节点；刷新后预览仍在（来自库，不依赖内存）；预览文本不含 Markdown 记号（`#`、`` ` ``、`**`）；hover 行时 `title` 属性 = 完整预览文本 |
 | V16 | 聊天输入草稿持久化（issue #26，两形态通用） | 输入文字后刷新页面（F5），草稿仍在输入框；切换会话 A→B→A，各自草稿独立恢复；发送成功后草稿清空且不回填；无 localStorage 环境（隐私模式）静默降级不报错；同前缀超 30 天键被清理；单条超 4KB 被截断 |
+| V17 | 操作结果即时反馈（issue #27） | 删除会话/文档/项目失败时提示含错误码（如「删除会话失败：…（SESSION_NOT_FOUND）」）且可点 × 关闭；重命名/归档/取消归档成功后 `Notice tone="ok"` 出现（全局横幅区或页头下方），2.5s 自动消失或手动关闭；提示出现时页面照常可交互（无遮罩/模态） |
 
 > 每轮取 10 条以内（V10 / V10b / V10c 三选一，按当轮页面）。
 
@@ -792,3 +793,4 @@ tab 内容：
 | 2027-01-01 | v1.9 | 项目归档（issue #21）：§2.1 卡片菜单加 `归档`/`取消归档` 与 `已归档` 徽标、头部 `显示已归档` 切换；§3.2 Sidebar 属性表加 `defaultProjectId` / `onArchiveProject` / `archiveError` / `showArchivedProjects` / `onToggleShowArchived`；§7.1 加 V14 判据（编号避开 #12 的 V13）；契约见 `docs/specs/03_data_and_api_contract.md` v1.8（`PATCH /api/projects/{pid}` 加 `archived` 字段，不新增端点） |
 | 2027-01-01 | v1.10 | 会话列表消息预览（issue #22）：§1.2 会话面板行加「最后消息预览」描述（`.session-preview`，null 不渲染）；§7.1 加 V15、§7.2 加 W20 判据（编号避开 #21 的 V14 / #12 的 W19）；无路由/组件属性变化（预览数据来自 `GET /api/sessions` 的 `lastMessagePreview`，契约见 `docs/specs/03_data_and_api_contract.md` v1.9） |
 | 2027-01-01 | v1.11 | 聊天输入草稿持久化（issue #26）：§2.2 composer 加草稿持久化说明（localStorage 键规则、4KB 截断、30 天清理、静默降级）；§7.1 加 V16、§7.2 加 W21 判据（编号避开 #22 的 V15/W20）；纯前端，不改后端/契约 |
+| 2027-01-01 | v1.12 | 操作结果即时反馈（issue #27）：删除会话/文档/项目失败提示带错误码（`format.ts operationErrorText`）；重命名/归档/取消归档/删除成功后 `Notice tone="ok"` 轻量提示（`useFlash` 钩子，2.5s 自动消失 + 可手动关闭；全局横幅区与 `.page-flash` 两种落点）；§7.1 加 V17 判据（编号避开 #26 的 V16/W21）；纯前端，不改后端/契约 |

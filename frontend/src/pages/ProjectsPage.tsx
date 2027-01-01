@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import * as api from '../api';
 import { Empty, Field, Modal, Notice, Skeleton } from '../components/ui';
 import { PlusIcon, TrashIcon } from '../components/icons';
-import { relTime } from '../format';
+import { relTime, operationErrorText, FLASH_OK_MS } from '../format';
+import { useFlash } from '../useFlash';
 import type { ProjectItem } from '../types';
 
 interface FormValue {
@@ -98,6 +99,8 @@ export default function ProjectsPage({
   const [formError, setFormError] = useState<string | null>(null);
   // issue #21：「显示已归档」切换（默认关）；开启时归档项目也列出，卡片带「已归档」标记
   const [showArchived, setShowArchived] = useState(false);
+  // issue #27：重命名/归档成功的轻量提示（页头下方，自动消失 + 可手动关闭）
+  const { flash: opFlash, show: showOpFlash, dismiss: dismissOpFlash } = useFlash(FLASH_OK_MS);
 
   const create = async (v: FormValue) => {
     setSubmitting(true);
@@ -122,8 +125,10 @@ export default function ProjectsPage({
       await api.patchProject(editing.id, { name: v.name, description: v.description });
       setEditing(null);
       reload();
+      // issue #27：成功侧即时反馈
+      showOpFlash('已重命名');
     } catch (e) {
-      setFormError((e as Error).message);
+      setFormError(operationErrorText('重命名', e));
     } finally {
       setSubmitting(false);
     }
@@ -137,8 +142,10 @@ export default function ProjectsPage({
       await api.deleteProject(deleting.id);
       setDeleting(null);
       reload();
+      // issue #27：成功侧即时反馈
+      showOpFlash('已删除项目');
     } catch (e) {
-      setFormError((e as Error).message);
+      setFormError(operationErrorText('删除', e));
     } finally {
       setSubmitting(false);
     }
@@ -151,8 +158,10 @@ export default function ProjectsPage({
     try {
       await api.patchProject(project.id, { archived });
       reload();
+      // issue #27：成功侧即时反馈
+      showOpFlash(archived ? '已归档' : '已取消归档');
     } catch (e) {
-      setFormError((e as Error).message);
+      setFormError(operationErrorText(archived ? '归档' : '取消归档', e));
     } finally {
       setSubmitting(false);
     }
@@ -192,6 +201,15 @@ export default function ProjectsPage({
           </button>
         </div>
       </header>
+
+      {opFlash ? (
+        // issue #27：重命名/归档/删除成功后的轻量提示（页头下方，自动消失 + 可手动关闭）
+        <div className="page-flash">
+          <Notice tone="ok" onClose={dismissOpFlash} key={opFlash.seq}>
+            {opFlash.text}
+          </Notice>
+        </div>
+      ) : null}
 
       {error ? (
         <Notice tone="error" title="项目列表加载失败">
