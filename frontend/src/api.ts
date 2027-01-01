@@ -215,9 +215,16 @@ export const listSessions = (projectId?: string | null, q?: string | null) => {
   return request<{ items: SessionSummary[] }>(qs ? `/sessions?${qs}` : '/sessions');
 };
 
-/** 会话详情：消息 + 每轮的调用记录 */
-export const getSessionDetail = (id: string) =>
-  request<SessionDetail>(`/sessions/${encodeURIComponent(id)}/detail`);
+/** 会话详情：消息 + 每轮的调用记录。
+ * 可选 opts（issue #34 分页）：limit=最多返回多少条消息；beforeSeq=只取 seq < beforeSeq 的最近 N 条。
+ * 不传 = 全量返回（向后兼容）。分页时响应带 page.hasMore/total。 */
+export const getSessionDetail = (id: string, opts?: { limit?: number; beforeSeq?: number }) => {
+  const params = new URLSearchParams();
+  if (opts?.limit != null) params.set('limit', String(opts.limit));
+  if (opts?.beforeSeq != null) params.set('beforeSeq', String(opts.beforeSeq));
+  const qs = params.toString();
+  return request<SessionDetail>(`/sessions/${encodeURIComponent(id)}/detail${qs ? `?${qs}` : ''}`);
+};
 
 /** projectId 可省：不传 = 后端落当前用户的默认项目（B/S 用，04 D-9） */
 export const createSession = (

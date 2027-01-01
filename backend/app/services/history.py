@@ -21,6 +21,10 @@ MAX_PAYLOAD_BYTES = 64 * 1024
 # 会话列表的「最后一条消息预览」（issue #22）：纯文本截断上限
 PREVIEW_MAX_CHARS = 80
 
+# 会话详情消息分页（issue #34）：默认页大小（聊天页首屏）与单页上限
+DETAIL_DEFAULT_PAGE_SIZE = 50
+DETAIL_MAX_PAGE_SIZE = 200
+
 # Markdown → 纯文本：预览不渲染 Markdown（避免格式噪音与注入），只留可读文本
 _RE_CODE_FENCE = re.compile(r"```.*?```", re.DOTALL)  # 围栏代码块整块剥掉
 _RE_INLINE_CODE = re.compile(r"`[^`\n]*`")  # 行内代码保留内容、去反引号
@@ -479,12 +483,47 @@ async def session_messages(db: Database, user_id: str, session_id: str) -> list[
     ]
 
 
-async def session_detail(db: Database, user_id: str, session_id: str) -> dict[str, Any]:
+async def session_detail(
+    db: Database,
+    user_id: str,
+    session_id: str,
+    *,
+    limit: int | None = None,
+    before_seq: int | None = None,
+) -> dict[str, Any]:
+    """会话详情（issue #34 起支持消息分页，默认全量、向后兼容）。
+
+    - `limit`：最多返回多少条消息（不传 = 全量）；`before_seq`：只取 `seq < before_seq` 的消息。
+    - 返回按 seq 升序；`before_seq` 生效时先按 seq 倒序取 `limit` 条再翻转，避免大 OFFSET。
+    - `runs`/`events` 始终全量返回（时间轴体量小，且前端要展示每轮调用记录）。
+    - 分页响应附带 `page` 元信息：`hasMore`（前面还有更早消息）、`total`（全部消息数）。
+    """
     session = await load_session(db, user_id, session_id)
-    messages = await db.fetchall(
-        "select seq, role, content, created_at from messages where session_id = %s order by seq",
-        (session_id,),
+    where = "where session_id = %s"
+    params: list[Any] = [session_id]
+    if before_seq is not None:
+        where += " and seq < %s"
+        params.append(before_seq)
+    if limit is None:
+        order = "order by seq"
+    else:
+        # 倒序取最近 N 条再翻转成升序：避免「跳过前面全部」的大 OFFSET
+        order = "order by seq desc"
+    total_row = await db.fetchone(
+        "select count(*) as n from messages where session_id = %s", (session_id,)
     )
+    total = int((total_row or {}).get("n") or 0)
+    if limit is None:
+        rows = await db.fetchall(
+            f"select seq, role, content, created_at from messages {where} {order}",
+            tuple(params),
+        )
+    else:
+        rows = await db.fetchall(
+            f"select seq, role, content, created_at from messages {where} {order} limit %s",
+            (*params, limit),
+        )
+        rows = list(reversed(rows))
     runs = await db.fetchall(
         """select id, request_id, started_at, ended_at, stop_reason, model_provider, model_id,
                   input_tokens, output_tokens, duration_ms, error_code, error_message
@@ -510,21 +549,31 @@ async def session_detail(db: Database, user_id: str, session_id: str) -> dict[st
                 "at": e["created_at"].isoformat(),
             }
         )
-    return {
+    messages_out = [
+        {
+            "seq": m["seq"],
+            "role": m["role"],
+            "content": m["content"],
+            "at": m["created_at"].isoformat(),
+        }
+        for m in rows
+    ]
+    # 分页元信息（issue #34）：hasMore = 本页第一条之前还有更早消息（seq < 本页最小 seq）。
+    # 只依赖返回行与 before_seq 推导，与 count 查询是否带 before_seq 过滤无关（两库一致）。
+    page: dict[str, Any] | None = None
+    if limit is not None:
+        min_seq = messages_out[0]["seq"] if messages_out else None
+        page = {
+            "hasMore": bool(before_seq) and min_seq is not None and min_seq > 1,
+            "total": total,
+        }
+    result: dict[str, Any] = {
         "sessionId": session["id"],
         "title": session["title"],
         "projectId": session.get("project_id"),
         "createdAt": session["created_at"].isoformat(),
         "updatedAt": session["updated_at"].isoformat(),
-        "messages": [
-            {
-                "seq": m["seq"],
-                "role": m["role"],
-                "content": m["content"],
-                "at": m["created_at"].isoformat(),
-            }
-            for m in messages
-        ],
+        "messages": messages_out,
         "runs": [
             {
                 "runId": r["id"],
@@ -543,3 +592,6 @@ async def session_detail(db: Database, user_id: str, session_id: str) -> dict[st
             for r in runs
         ],
     }
+    if page is not None:
+        result["page"] = page
+    return result

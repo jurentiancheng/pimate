@@ -187,6 +187,13 @@ export interface RunRecord {
   events: RunEvent[];
 }
 
+export interface SessionDetailPage {
+  /** 本页之前是否还有更早消息（仅传 limit/beforeSeq 分页时返回） */
+  hasMore: boolean;
+  /** 会话全部消息数（不受分页影响） */
+  total: number;
+}
+
 export interface SessionDetail {
   sessionId: string;
   title: string;
@@ -195,6 +202,8 @@ export interface SessionDetail {
   updatedAt: string;
   messages: Array<{ seq: number; role: 'user' | 'assistant'; content: string; at: string }>;
   runs: RunRecord[];
+  /** 分页元信息（issue #34）：不传 limit/beforeSeq 时缺省（全量返回，与历史行为一致） */
+  page?: SessionDetailPage;
 }
 
 

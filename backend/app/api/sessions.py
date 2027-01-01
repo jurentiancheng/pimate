@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from ..errors import ApiError
 from ..schemas import SessionCreateRequest, SessionForkRequest, SessionPatchRequest
 from ..services import history
+from ..services.history import DETAIL_MAX_PAGE_SIZE
 from .deps import current_user
 
 router = APIRouter(tags=["sessions"])
@@ -101,27 +102,67 @@ async def patch_session(
 
 
 @router.get("/sessions/{session_id}/detail")
-async def get_detail(session_id: str, request: Request, uid: Uid) -> dict[str, Any]:
+async def get_detail(
+    session_id: str,
+    request: Request,
+    uid: Uid,
+    limit: Annotated[int | None, Query(ge=1, le=DETAIL_MAX_PAGE_SIZE)] = None,
+    beforeSeq: Annotated[int | None, Query(ge=1)] = None,
+) -> dict[str, Any]:
+    """会话详情（issue #34 起支持消息分页）。
+
+    - 不传 `limit`/`beforeSeq` = 全量返回，与历史行为完全一致（向后兼容）。
+    - `limit`：最多返回多少条消息；`beforeSeq`：只取 `seq < beforeSeq` 的消息。
+    - `limit ≤ 0` 或 `beforeSeq < 1` → 400 BAD_REQUEST（FastAPI 对越界 Query 参数也走 422，
+      但这里显式校验保证错误码统一为 BAD_REQUEST，与 fork/upToSeq 校验一致）。
+    - 越权/不存在同 404 SESSION_NOT_FOUND（由 session_detail → load_session 保证）。
+    """
+    # 显式校验：limit/beforeSeq 的非法值统一 400 BAD_REQUEST（不走 FastAPI 默认 422）
+    if limit is not None and limit < 1:
+        raise ApiError("BAD_REQUEST", "limit 必须 ≥ 1")
+    if limit is not None and limit > DETAIL_MAX_PAGE_SIZE:
+        raise ApiError("BAD_REQUEST", f"limit 不能超过 {DETAIL_MAX_PAGE_SIZE}")
+    if beforeSeq is not None and beforeSeq < 1:
+        raise ApiError("BAD_REQUEST", "beforeSeq 必须 ≥ 1")
+
     db = request.app.state.db
     if db is not None:
         # 归属由 session_detail 的 user_id 过滤保证；不要用内存注册表校验——
         # 进程重启/空闲回收后会话只在库里，内存查不到会误报 404。
-        return await history.session_detail(db, uid, session_id)
+        return await history.session_detail(
+            db, uid, session_id, limit=limit, before_seq=beforeSeq
+        )
     # 无库模式没有历史库：用内存会话兜底，形状与库模式保持一致
     session = request.app.state.registry.get(session_id, uid)
-    return {
+    all_messages = [
+        {"seq": i, "role": m["role"], "content": m["text"], "at": m["at"]}
+        for i, m in enumerate(session.messages, start=1)
+    ]
+    # 内存分页：直接切片（与库模式语义一致：beforeSeq 过滤 + limit 截断 + 升序）
+    if beforeSeq is not None:
+        all_messages = [m for m in all_messages if m["seq"] < beforeSeq]
+    if limit is not None:
+        all_messages = all_messages[-limit:]  # 取最后 limit 条（升序）
+    page = None
+    if limit is not None:
+        min_seq = all_messages[0]["seq"] if all_messages else None
+        page = {
+            "hasMore": bool(beforeSeq) and min_seq is not None and min_seq > 1,
+            "total": len(session.messages),  # 与库模式 count 一致：会话全部消息数（不受分页影响）
+        }
+    result = {
         "sessionId": session.id,
         "title": session.title,
         "projectId": session.project_id,
         "instructionsHash": session.instructions_hash,
         "createdAt": session.last_activity_at,
         "updatedAt": session.last_activity_at,
-        "messages": [
-            {"seq": i, "role": m["role"], "content": m["text"], "at": m["at"]}
-            for i, m in enumerate(session.messages, start=1)
-        ],
+        "messages": all_messages,
         "runs": [],
     }
+    if page is not None:
+        result["page"] = page
+    return result
 
 
 @router.post("/sessions/{session_id}/reset")

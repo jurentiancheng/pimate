@@ -1,8 +1,8 @@
 ---
 title: P0 UI/UE 设计：B/S 基本产品形态（项目 → 会话 → 文档 / 文件）
-status: ✅ 基线 v1.10（**总纲**：v1.2→design/09、v1.3→design/10；迭代 11（local 侧栏改版）→ `docs/design/11_app_sidebar.md`，本文件 §1.2 对 local 加指针；v1.6 会话搜索 issue #15；v1.7 会话导出 Markdown issue #13；v1.8 会话重命名 issue #12；v1.9 项目归档 issue #21；v1.10 会话列表消息预览 issue #22）
-version: v1.10
-date: 2027-01-01
+status: ✅ 基线 v1.13（**总纲**：v1.2→design/09、v1.3→design/10；迭代 11（local 侧栏改版）→ `docs/design/11_app_sidebar.md`，本文件 §1.2 对 local 加指针；v1.6 会话搜索 issue #15；v1.7 会话导出 Markdown issue #13；v1.8 会话重命名 issue #12；v1.9 项目归档 issue #21；v1.10 会话列表消息预览 issue #22；v1.11 聊天输入草稿 issue #26；v1.12 操作反馈 issue #27；v1.13 长会话分页加载 issue #34）
+version: v1.13
+date: 2027-01-02
 branch: liuxuan/dual-form（PR #5 已合并到工作区 HEAD ed89a7e）
 related: `docs/archive/2026-12-29_布局交互调整_方案.md`、`docs/requirements/01_product_framework.md`（v1.8 §3.5、§3.9、§九 迭代索引）、`docs/specs/03_data_and_api_contract.md`（v1.3）、`docs/design/09_model_providers.md`、`docs/design/10_desktop_packaging.md`、`docs/specs/09_model_providers.md`（v1.1）、`docs/specs/10_desktop_packaging.md`（v1.2）
 inputs: `docs/requirements/01_product_framework.md`（§3.3–§3.8、§4 P0 A1–A9）、`docs/requirements/09_model_providers.md`（I11–I17）、`docs/requirements/10_desktop_packaging.md`（I18–I26）、`docs/specs/03_data_and_api_contract.md`、`docs/specs/09_model_providers.md`、`docs/specs/10_desktop_packaging.md`、frontend/src（React 18 + Vite + react-router-dom v6，零 UI 库）、`docs/archive/35_m1_manual_verify.md`
@@ -274,6 +274,7 @@ page-head：h1「项目」/ 副标题「每个项目有独立的会话、文档�
 | 未选会话直接输入 | URL 无 `:sid` 时，首次发送按上表建会话（形态 1 用 `pid`，B/S 不传 `projectId`）→ 跳带 sid 的 URL → 立即 `POST /api/chat` |
 | 回答「存为文档」 | **仅形态 1**。每条 assistant 消息（流结束且非流式中）底部操作行：`复制` + `存为文档`。点 `存为文档` 打开 Modal：`文档名` 输入（默认 `<会话标题或「新文档」>-<YYYYMMDD-HHmm>.md`，自动补 `.md`，校验规则同 §2.3）→ 提交 `POST /api/projects/{pid}/docs`（body：name + content=该条回答 markdown 原文）。成功后消息下方按钮变为 `已存为文档 · 打开`（链接 → `/projects/:pid/docs/<name>`）。失败留在 Modal 内 `Field error` |
 | 回答「从此分支」（issue #28，两形态通用） | 每条**已落库**的 assistant 历史消息（id 形如 `h_<seq>`，即非本轮流式中的消息）底部操作行 `复制` 右侧显示 `从此分支`（title 提示「从这条消息开始分支一个新会话」）。点击 → `POST /api/sessions/{sid}/fork` body `{upToSeq: <该消息 seq>}` → 201 后 `navigate` 到新会话（形态 1 `/projects/:pid/chat/<新sid>`、B/S `/chat/<新sid>`，**不 replace**，源会话仍可从侧栏返回）并刷新侧栏列表。分支中按钮文字变 `分支中…` 且全部 `从此分支` 禁用（防重复提交）；失败在 `.bubble-error` 行内提示（含错误文案）。**只复制 `seq <= upToSeq` 的消息**（该条消息本身含在内），新会话标题为 `源标题 · 分支`（源标题空则 `新会话 · 分支`），归属同项目；**pi 运行时上下文不继承**（新会话首条消息由 pi 以新 `--session-id` 重建，模型「失忆」是预期行为，契约注记见 `docs/specs/03_data_and_api_contract.md` §2）；流式中的消息（`a_` 前缀 id、无 seq）不显示该按钮 |
+| 加载更早消息（issue #34，两形态通用） | 长会话首屏只取最近 **50** 条消息：`GET /api/sessions/{sid}/detail?limit=50`（不传 = 全量，向后兼容；分页时响应带 `page:{hasMore,total}`）。消息区顶部出现 `加载更早消息` 按钮（`.load-earlier`），点击 → `GET /api/sessions/{sid}/detail?limit=50&beforeSeq=<当前最早历史消息 seq>` → 200 后把更早消息**插入顶部**，并用锚点元素恢复滚动位置（视口不跳动）；`page.hasMore=false` 后按钮消失；流式中新消息仍追加在底部（历史消息 id `h_<seq>` 与流式 id 不冲突，按 id 去重防御并发）；无库模式（`db=None`）内存会话同语义分页。`runs`/`events` 时间轴始终全量返回，不随页裁剪（契约见 `docs/specs/03_data_and_api_contract.md` v1.10） |
 | 会话标题 | 侧栏项由会话列表接口返回的 `title`（空则 `未命名会话`） |
 | 导出 Markdown | 会话存在时 `panel-head` 右侧显示 `导出 Markdown` 按钮（流式输出中禁用）。点击 → `GET /api/sessions/{sid}/messages`（已按 seq 排序、已脱敏）→ 前端拼 Markdown（`# 标题` + 导出时间/会话 ID 元信息行 + 每条消息 `## 用户/Pi（时间）` + 内容用比自身更长的反引号围栏包裹，内容自带围栏不破坏格式）→ Blob 下载；文件名 = 标题清理非法字符（`[\\/:*?"<>|]` 与空白 → `-`，空则 `会话`，上限 80 字符）+ `.md`（`format.ts exportFileName`）。空会话导出为仅含标题与元信息头的文件，不报错；失败在 `.bubble-error` 行内提示。两形态一致（issue #13；契约注记见 `docs/specs/03_data_and_api_contract.md` §2） |
 | 错误 | 流中断：消息气泡下方 `.bubble-error` 一行 `消息发送失败：<message>` + `重试`；401 → 全局横幅 §1.3-4 |
@@ -709,6 +710,7 @@ tab 内容：
 | V16 | 聊天输入草稿持久化（issue #26，两形态通用） | 输入文字后刷新页面（F5），草稿仍在输入框；切换会话 A→B→A，各自草稿独立恢复；发送成功后草稿清空且不回填；无 localStorage 环境（隐私模式）静默降级不报错；同前缀超 30 天键被清理；单条超 4KB 被截断 |
 | V17 | 操作结果即时反馈（issue #27） | 删除会话/文档/项目失败时提示含错误码（如「删除会话失败：…（SESSION_NOT_FOUND）」）且可点 × 关闭；重命名/归档/取消归档成功后 `Notice tone="ok"` 出现（全局横幅区或页头下方），2.5s 自动消失或手动关闭；提示出现时页面照常可交互（无遮罩/模态） |
 | V18 | 「从此分支」（issue #28，形态 1） | 已落库 assistant 历史消息操作行有 `从此分支`（`复制` 右侧）；流式中的消息无此按钮；点击后 Network `POST /api/sessions/{sid}/fork` body `{upToSeq:<该消息 seq>}`、201；URL 变为新会话 sid（**非 replace**，浏览器后退可回源会话）；新会话页历史消息完整可见（条数 = 分支点含之前的全部消息）；源会话刷新后内容不变；侧栏出现 `源标题 · 分支` 新会话项；分支期间按钮 `分支中…` 且禁用 |
+| V19 | 长会话分页加载（issue #34，两形态通用） | 打开消息数 >50 的会话：首屏 Network `GET /api/sessions/{sid}/detail?limit=50`（仅 1 次），消息区渲染 ≤50 条且顶部出现 `加载更早消息`（`.load-earlier` 内按钮）；点击后 Network `GET /api/sessions/{sid}/detail?limit=50&beforeSeq=<当前最早历史消息 seq>`、200，旧消息插入顶部且滚动位置保持（锚点元素 `getBoundingClientRect().top` 变化 ≤2px）；`page.hasMore=false` 后按钮消失；流式中新消息仍追加在底部、顺序不乱；无库模式（`db=None`）同语义可用 |
 
 > 每轮取 10 条以内（V10 / V10b / V10c 三选一，按当轮页面）。
 
@@ -732,6 +734,7 @@ tab 内容：
 | W20 | 侧栏会话行最后消息预览（issue #22，B/S） | 同 V15；另：bob 标签页（`?uid=bob`）看不到 alice 会话的预览（列表本身隔离，预览随列表隔离）；`<768px` 抽屉态与折叠态不渲染预览行（折叠态本就不渲染会话列表） |
 | W21 | 聊天输入草稿持久化（issue #26，B/S） | 同 V16；另：bob 标签页（`?uid=bob`）的草稿与 alice 隔离（键按 sid，sid 本身按 uid 隔离）；多标签页并发写同一 sid 为 last-write-wins（可接受） |
 | W22 | 「从此分支」（issue #28，B/S） | 同 V18；另：跳转 URL 为 `/chat/<新sid>`（无 `/projects` 前缀）；bob 标签页 fork alice 的会话（手改 URL 构造）→ 404 且 `.bubble-error` 提示，不白屏 |
+| W23 | 长会话分页加载（issue #34，B/S） | 同 V19；另：越权会话（他人 sid）打开 → 空态 `会话不存在`，不白屏、无 5xx 文案；`<768px` 抽屉态下「加载更早消息」按钮可见可点 |
 
 ### 7.3 模型供应商 tab（v1.2）→ 已拆出
 
@@ -798,3 +801,4 @@ tab 内容：
 | 2027-01-01 | v1.11 | 聊天输入草稿持久化（issue #26）：§2.2 composer 加草稿持久化说明（localStorage 键规则、4KB 截断、30 天清理、静默降级）；§7.1 加 V16、§7.2 加 W21 判据（编号避开 #22 的 V15/W20）；纯前端，不改后端/契约 |
 | 2027-01-01 | v1.12 | 操作结果即时反馈（issue #27）：删除会话/文档/项目失败提示带错误码（`format.ts operationErrorText`）；重命名/归档/取消归档/删除成功后 `Notice tone="ok"` 轻量提示（`useFlash` 钩子，2.5s 自动消失 + 可手动关闭；全局横幅区与 `.page-flash` 两种落点）；§7.1 加 V17 判据（编号避开 #26 的 V16/W21）；纯前端，不改后端/契约 |
 | 2027-01-01 | pending | 从历史消息分支新会话（issue #28）：§2.2 交互表加「从此分支」行（assistant 历史消息操作行 `复制` 右侧入口、`POST /api/sessions/{sid}/fork`、跳转新会话不 replace、pi 上下文不继承注记）；§7.1 加 V18、§7.2 加 W22 判据（编号避开 #27 的 V17）；契约见 `docs/specs/03_data_and_api_contract.md`（`POST /api/sessions/{sid}/fork`，pending 行） |
+| 2027-01-02 | v1.13 | 长会话分页加载（issue #34）：§2.2 交互表加「加载更早消息」行（首屏只取最近 50 条，顶部入口向前追加一页 + 滚动位置保持）；§7.1 加 V19、§7.2 加 W23 判据（编号避开 #26–#28 的 V16–V18 / W21–W22）；契约见 `docs/specs/03_data_and_api_contract.md` v1.10（`GET /api/sessions/{sid}/detail` 加可选 `limit`/`beforeSeq`，向后兼容） |
