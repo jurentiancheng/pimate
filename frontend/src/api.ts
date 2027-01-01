@@ -246,6 +246,13 @@ export const renameSession = (id: string, title: string) =>
 export const resetSession = (id: string) =>
   request<{ ok?: boolean }>(`/sessions/${encodeURIComponent(id)}/reset`, { method: 'POST', body: '{}' });
 
+/** 从历史消息分支新会话（issue #28）：复制 seq <= upToSeq 的消息到新会话（同项目、同用户） */
+export const forkSession = (id: string, upToSeq: number) =>
+  request<SessionInfo>(`/sessions/${encodeURIComponent(id)}/fork`, {
+    method: 'POST',
+    body: JSON.stringify({ upToSeq }),
+  });
+
 export const deleteSession = (id: string) =>
   request<{ ok?: boolean }>(`/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
 

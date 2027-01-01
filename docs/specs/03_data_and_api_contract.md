@@ -84,6 +84,7 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | GET | `/api/sessions/{sid}/detail` | — | `{sessionId,title,projectId,createdAt,updatedAt,messages[],runs:[RunRecord]}`（历史时间轴） |
 | GET | `/api/sessions/{sid}/messages` | — | `{messages:[{seq,role,content,at}]}` |
 | POST | `/api/sessions/{sid}/reset` | `{}` | 清空对话（保留配置） |
+| POST | `/api/sessions/{sid}/fork` | `{upToSeq}` | 201 `SessionInfo`（issue #28，控制台端点）：复制原会话中 `seq <= upToSeq` 的消息到新会话；新会话归属原会话同项目、同用户，标题 `源标题 · 分支`（源标题空/`新会话`/`未命名会话` 时用 `新会话 · 分支`，总长截断至 60 字符）；**只复制 messages 表消息，不复制 pi 运行时文件**（`pi-sessions/*.jsonl`）——新会话首条消息时 pi 以新 `--session-id` 重建上下文，模型不继承旧上下文是预期行为；运行中会话可 fork，只取已落库消息；原会话不受影响、可继续运行。`upToSeq` ≤0 或超出现有最大 seq → 400 `BAD_REQUEST`；越权/不存在 → 404 `SESSION_NOT_FOUND`；无库模式 → 500 `INTERNAL_ERROR` |
 | DELETE | `/api/sessions/{sid}` | — | 204（库 + 磁盘三处） |
 | POST | `/api/chat` | `{sessionId, message, requestId?}` | **SSE**（§4）；运行中 / 会话忙 409 `SESSION_BUSY` |
 | GET | `/api/skills` | — | `{items:[SkillItem]}` |
@@ -170,4 +171,5 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | 2026-12-31 | v1.7 | 会话重命名（issue #12）：§2 加 `PATCH /api/sessions/{sid}`（`{title}`，trim 后 1–60 字符，400 `BAD_REQUEST` / 404 `SESSION_NOT_FOUND`；只更新库与内存标题，不重启会话）；表结构/SSE 无变化 |
 | 2027-01-01 | v1.8 | 项目归档（issue #21）：`PATCH /api/projects/{pid}` 加 `archived?: boolean`（true 归档写 `archived_at=now()`、false 取消归档置 null）；`GET /api/projects` 响应加 `sourceDir`/`archivedAt` 并保持隐藏归档项目；§1.1 `archived_at` 列改为启用；§1.2 加「项目归档」业务规则（归档不删数据、可恢复、默认项目拒绝归档 400 `BAD_REQUEST`、越权同 404）；不新增端点/错误码 |
 | 2027-01-01 | v1.9 | 会话列表最后消息预览（issue #22）：`GET /api/sessions` 的 `SessionSummary` 加 `lastMessagePreview?: string \| null`——该会话 `seq` 最大消息的纯文本预览（Markdown 代码剥离、折叠空白），截断至 ≤80 字符（超出加 `…`）；无消息/无内容/无库模式为 `null`。同一条聚合 SQL 内取每会话最后一条消息（相关子查询，无 N+1；PG 与 SQLite 双方言）；表结构/SSE/错误码无变化 |
+| 2027-01-01 | pending | 从历史消息分支新会话（issue #28）：§2 加 `POST /api/sessions/{sid}/fork`（`{upToSeq}`，201 `SessionInfo`；只复制 messages 表消息、不复制 pi 运行时文件；新会话同项目同用户、标题 `源标题 · 分支`；`upToSeq` ≤0 或超最大 seq → 400 `BAD_REQUEST`，越权/不存在 → 404 `SESSION_NOT_FOUND`）；表结构/SSE/错误码无变化；前端类型不变（复用 `SessionInfo`） |
 

@@ -18,6 +18,11 @@ class SessionPatchRequest(BaseModel):
     title: str
 
 
+class SessionForkRequest(BaseModel):
+    # 从历史消息分支新会话（issue #28）：复制 seq <= upToSeq 的消息到新会话
+    upToSeq: int
+
+
 class ProjectCreateRequest(BaseModel):
     name: str
     description: str = ""

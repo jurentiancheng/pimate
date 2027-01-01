@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 import time
 from typing import Any
 
@@ -417,6 +418,52 @@ async def load_session(db: Database, user_id: str, session_id: str) -> dict[str,
     if not row:
         raise ApiError("SESSION_NOT_FOUND", f"会话不存在：{session_id}")
     return row
+
+
+async def fork_session(db: Database, user_id: str, session_id: str, up_to_seq: int) -> dict[str, Any]:
+    """从历史消息分支新会话（issue #28）：复制 seq <= up_to_seq 的消息到新会话。
+
+    - 归属校验复用 load_session（越权/不存在同 404）；新会话与原会话同项目、同用户。
+    - 只复制 messages 表消息（已脱敏文本），不复制 pi 运行时文件（pi-sessions/*.jsonl）——
+      新会话首条消息时 pi 以新 --session-id 重建上下文，模型不继承旧上下文是预期行为。
+    - 运行中的会话可 fork：只取已落库消息（流式未完成的不在 messages 表）。
+    - 单条 INSERT…SELECT 在库内完成复制（seq/role/content 原样），避免逐条往返；
+      复制以本条 SQL 执行时刻的库快照为准（fork 过程中源会话继续写入不受影响）。
+    - up_to_seq ≤0 或超出现有最大 seq → 400 BAD_REQUEST。
+    """
+    source = await load_session(db, user_id, session_id)
+    # 标题：源标题空/占位名时用「新会话」，总长截断至 60（与 PATCH 重命名同限）
+    base = (source.get("title") or "").strip()
+    if not base or base in {"新会话", "未命名会话"}:
+        base = "新会话"
+    title = f"{base} · 分支"[:60]
+
+    max_row = await db.fetchone(
+        "select coalesce(max(seq), 0) as seq from messages where session_id = %s",
+        (session_id,),
+    )
+    max_seq = int((max_row or {}).get("seq") or 0)
+    if up_to_seq <= 0 or up_to_seq > max_seq:
+        raise ApiError("BAD_REQUEST", f"分支点必须是 1 到 {max_seq or 0} 之间的消息序号")
+
+    new_sid = "s_" + secrets.token_hex(8).upper()[:10]  # 与 pi.session.new_session_id 同格式
+    await db.execute(
+        "insert into sessions (id, user_id, title, project_id, message_count)"
+        " values (%s, %s, %s, %s, %s)",
+        (new_sid, user_id, title, source["project_id"], up_to_seq),
+    )
+    await db.execute(
+        """insert into messages (session_id, seq, role, content)
+           select %s, seq, role, content from messages
+            where session_id = %s and seq <= %s""",
+        (new_sid, session_id, up_to_seq),
+    )
+    row = await db.fetchone(
+        "select id, title, project_id, created_at, updated_at, message_count"
+        " from sessions where id = %s",
+        (new_sid,),
+    )
+    return row or {"id": new_sid, "title": title, "project_id": source["project_id"], "message_count": up_to_seq}
 
 
 async def session_messages(db: Database, user_id: str, session_id: str) -> list[dict[str, Any]]:

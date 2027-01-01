@@ -273,6 +273,7 @@ page-head：h1「项目」/ 副标题「每个项目有独立的会话、文档�
 |---|---|
 | 未选会话直接输入 | URL 无 `:sid` 时，首次发送按上表建会话（形态 1 用 `pid`，B/S 不传 `projectId`）→ 跳带 sid 的 URL → 立即 `POST /api/chat` |
 | 回答「存为文档」 | **仅形态 1**。每条 assistant 消息（流结束且非流式中）底部操作行：`复制` + `存为文档`。点 `存为文档` 打开 Modal：`文档名` 输入（默认 `<会话标题或「新文档」>-<YYYYMMDD-HHmm>.md`，自动补 `.md`，校验规则同 §2.3）→ 提交 `POST /api/projects/{pid}/docs`（body：name + content=该条回答 markdown 原文）。成功后消息下方按钮变为 `已存为文档 · 打开`（链接 → `/projects/:pid/docs/<name>`）。失败留在 Modal 内 `Field error` |
+| 回答「从此分支」（issue #28，两形态通用） | 每条**已落库**的 assistant 历史消息（id 形如 `h_<seq>`，即非本轮流式中的消息）底部操作行 `复制` 右侧显示 `从此分支`（title 提示「从这条消息开始分支一个新会话」）。点击 → `POST /api/sessions/{sid}/fork` body `{upToSeq: <该消息 seq>}` → 201 后 `navigate` 到新会话（形态 1 `/projects/:pid/chat/<新sid>`、B/S `/chat/<新sid>`，**不 replace**，源会话仍可从侧栏返回）并刷新侧栏列表。分支中按钮文字变 `分支中…` 且全部 `从此分支` 禁用（防重复提交）；失败在 `.bubble-error` 行内提示（含错误文案）。**只复制 `seq <= upToSeq` 的消息**（该条消息本身含在内），新会话标题为 `源标题 · 分支`（源标题空则 `新会话 · 分支`），归属同项目；**pi 运行时上下文不继承**（新会话首条消息由 pi 以新 `--session-id` 重建，模型「失忆」是预期行为，契约注记见 `docs/specs/03_data_and_api_contract.md` §2）；流式中的消息（`a_` 前缀 id、无 seq）不显示该按钮 |
 | 会话标题 | 侧栏项由会话列表接口返回的 `title`（空则 `未命名会话`） |
 | 导出 Markdown | 会话存在时 `panel-head` 右侧显示 `导出 Markdown` 按钮（流式输出中禁用）。点击 → `GET /api/sessions/{sid}/messages`（已按 seq 排序、已脱敏）→ 前端拼 Markdown（`# 标题` + 导出时间/会话 ID 元信息行 + 每条消息 `## 用户/Pi（时间）` + 内容用比自身更长的反引号围栏包裹，内容自带围栏不破坏格式）→ Blob 下载；文件名 = 标题清理非法字符（`[\\/:*?"<>|]` 与空白 → `-`，空则 `会话`，上限 80 字符）+ `.md`（`format.ts exportFileName`）。空会话导出为仅含标题与元信息头的文件，不报错；失败在 `.bubble-error` 行内提示。两形态一致（issue #13；契约注记见 `docs/specs/03_data_and_api_contract.md` §2） |
 | 错误 | 流中断：消息气泡下方 `.bubble-error` 一行 `消息发送失败：<message>` + `重试`；401 → 全局横幅 §1.3-4 |
@@ -707,6 +708,7 @@ tab 内容：
 | V15 | 侧栏会话行最后消息预览（issue #22，两形态通用） | 有消息的会话行标题下方出现 `.session-preview`（单行 ellipsis、`--muted` 小字），文本 = `GET /api/sessions` 该项的 `lastMessagePreview`（≤80 字符）；空会话（无消息）行**无** `.session-preview` 节点；刷新后预览仍在（来自库，不依赖内存）；预览文本不含 Markdown 记号（`#`、`` ` ``、`**`）；hover 行时 `title` 属性 = 完整预览文本 |
 | V16 | 聊天输入草稿持久化（issue #26，两形态通用） | 输入文字后刷新页面（F5），草稿仍在输入框；切换会话 A→B→A，各自草稿独立恢复；发送成功后草稿清空且不回填；无 localStorage 环境（隐私模式）静默降级不报错；同前缀超 30 天键被清理；单条超 4KB 被截断 |
 | V17 | 操作结果即时反馈（issue #27） | 删除会话/文档/项目失败时提示含错误码（如「删除会话失败：…（SESSION_NOT_FOUND）」）且可点 × 关闭；重命名/归档/取消归档成功后 `Notice tone="ok"` 出现（全局横幅区或页头下方），2.5s 自动消失或手动关闭；提示出现时页面照常可交互（无遮罩/模态） |
+| V18 | 「从此分支」（issue #28，形态 1） | 已落库 assistant 历史消息操作行有 `从此分支`（`复制` 右侧）；流式中的消息无此按钮；点击后 Network `POST /api/sessions/{sid}/fork` body `{upToSeq:<该消息 seq>}`、201；URL 变为新会话 sid（**非 replace**，浏览器后退可回源会话）；新会话页历史消息完整可见（条数 = 分支点含之前的全部消息）；源会话刷新后内容不变；侧栏出现 `源标题 · 分支` 新会话项；分支期间按钮 `分支中…` 且禁用 |
 
 > 每轮取 10 条以内（V10 / V10b / V10c 三选一，按当轮页面）。
 
@@ -729,6 +731,7 @@ tab 内容：
 | W19 | 侧栏会话重命名（issue #12） | hover 会话行出现 `✎`（`.session-rename`）；点击或双击标题进入编辑态（`.session-edit-input` 出现并聚焦）；改标题按 Enter → Network `PATCH /api/sessions/<sid>` body `{title}`、200；侧栏该行与聊天页头标题即时更新；刷新后仍为新标题；空标题 Enter 不发请求；Esc 取消不发请求；越权（他人 sid）→ 404 且标题不变 |
 | W20 | 侧栏会话行最后消息预览（issue #22，B/S） | 同 V15；另：bob 标签页（`?uid=bob`）看不到 alice 会话的预览（列表本身隔离，预览随列表隔离）；`<768px` 抽屉态与折叠态不渲染预览行（折叠态本就不渲染会话列表） |
 | W21 | 聊天输入草稿持久化（issue #26，B/S） | 同 V16；另：bob 标签页（`?uid=bob`）的草稿与 alice 隔离（键按 sid，sid 本身按 uid 隔离）；多标签页并发写同一 sid 为 last-write-wins（可接受） |
+| W22 | 「从此分支」（issue #28，B/S） | 同 V18；另：跳转 URL 为 `/chat/<新sid>`（无 `/projects` 前缀）；bob 标签页 fork alice 的会话（手改 URL 构造）→ 404 且 `.bubble-error` 提示，不白屏 |
 
 ### 7.3 模型供应商 tab（v1.2）→ 已拆出
 
@@ -794,3 +797,4 @@ tab 内容：
 | 2027-01-01 | v1.10 | 会话列表消息预览（issue #22）：§1.2 会话面板行加「最后消息预览」描述（`.session-preview`，null 不渲染）；§7.1 加 V15、§7.2 加 W20 判据（编号避开 #21 的 V14 / #12 的 W19）；无路由/组件属性变化（预览数据来自 `GET /api/sessions` 的 `lastMessagePreview`，契约见 `docs/specs/03_data_and_api_contract.md` v1.9） |
 | 2027-01-01 | v1.11 | 聊天输入草稿持久化（issue #26）：§2.2 composer 加草稿持久化说明（localStorage 键规则、4KB 截断、30 天清理、静默降级）；§7.1 加 V16、§7.2 加 W21 判据（编号避开 #22 的 V15/W20）；纯前端，不改后端/契约 |
 | 2027-01-01 | v1.12 | 操作结果即时反馈（issue #27）：删除会话/文档/项目失败提示带错误码（`format.ts operationErrorText`）；重命名/归档/取消归档/删除成功后 `Notice tone="ok"` 轻量提示（`useFlash` 钩子，2.5s 自动消失 + 可手动关闭；全局横幅区与 `.page-flash` 两种落点）；§7.1 加 V17 判据（编号避开 #26 的 V16/W21）；纯前端，不改后端/契约 |
+| 2027-01-01 | pending | 从历史消息分支新会话（issue #28）：§2.2 交互表加「从此分支」行（assistant 历史消息操作行 `复制` 右侧入口、`POST /api/sessions/{sid}/fork`、跳转新会话不 replace、pi 上下文不继承注记）；§7.1 加 V18、§7.2 加 W22 判据（编号避开 #27 的 V17）；契约见 `docs/specs/03_data_and_api_contract.md`（`POST /api/sessions/{sid}/fork`，pending 行） |

@@ -456,7 +456,7 @@ const server = createServer(async (req, res) => {
       const s = createSession(body.title, body.projectId);
       return json(res, 201, sessionView(s));
     }
-    const sessionMatch = /^\/api\/sessions\/([^/]+)(\/reset)?$/.exec(path);
+    const sessionMatch = /^\/api\/sessions\/([^/]+)(\/reset|\/fork)?$/.exec(path);
     if (sessionMatch) {
       const id = decodeURIComponent(sessionMatch[1]);
       const s = sessions.get(id);
@@ -465,6 +465,17 @@ const server = createServer(async (req, res) => {
         s.messageCount = 0;
         s.lastMessagePreview = null;
         return json(res, 200, { ok: true });
+      }
+      if (sessionMatch[2] === '/fork' && method === 'POST') {
+        // 从历史消息分支（issue #28）：mock 无消息存储，只演示新会话与「源标题 · 分支」命名
+        const body = await readBody(req);
+        const upToSeq = Number(body.upToSeq ?? 0);
+        if (!Number.isInteger(upToSeq) || upToSeq <= 0 || upToSeq > Math.max(s.messageCount, 0)) {
+          return fail(res, 400, 'BAD_REQUEST', '分支点必须是 1 到最大消息序号之间的整数');
+        }
+        const base = String(s.title || '').trim() || '新会话';
+        const forked = createSession(`${base} · 分支`.slice(0, 60), s.projectId);
+        return json(res, 201, sessionView(forked));
       }
       if (method === 'GET') {
         return json(res, 200, { ...sessionView(s), lastActivityAt: new Date().toISOString() });
