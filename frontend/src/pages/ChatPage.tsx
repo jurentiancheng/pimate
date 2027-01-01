@@ -5,6 +5,7 @@ import { Badge, Empty, Field, Modal, Notice } from '../components/ui';
 import { Markdown } from '../components/Markdown';
 import { SendIcon, StopIcon } from '../components/icons';
 import { DOC_NAME_ERROR, docFileName, errorHint, exportFileName, fileStamp, sessionMarkdown, stopReasonText, timeStr } from '../format';
+import { readDraft, writeDraft, clearDraft } from '../draft';
 import { useProject } from '../components/ProjectLayout';
 import type { ChatEvent, RunRecord, SessionInfo, SessionSummary } from '../types';
 
@@ -59,7 +60,18 @@ export default function ChatPage({
   const [thinking, setThinking] = useState('');
   const [runs, setRuns] = useState<RunRecord[]>([]);
 
-  const [input, setInput] = useState('');
+  const [input, setInput] = useState(() => (sid ? readDraft(sid) : ''));
+  // 切换会话时恢复对应草稿（issue #26）：sid 变化 → 重读该会话草稿；新会话（无草稿）置空
+  useEffect(() => {
+    if (!sid) return;
+    setInput(readDraft(sid));
+  }, [sid]);
+  // 草稿持久化（issue #26）：input 变化时写入 localStorage（sid 隔离），空字符串不写（删除草稿）
+  useEffect(() => {
+    if (!sid) return;
+    if (input) writeDraft(sid, input);
+    else clearDraft(sid);
+  }, [sid, input]);
   const [streaming, setStreaming] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
   const [lastRun, setLastRun] = useState<{ runId?: string; stopReason?: string; usage?: unknown } | null>(null);

@@ -253,6 +253,7 @@ page-head：h1「项目」/ 副标题「每个项目有独立的会话、文档�
 ```
 
 **保留**：气泡、`▍` 流式光标、`thinking` details、`suggest-grid` 空会话建议、composer（Enter 发送 / Shift+Enter 换行、发送/停止）、SSE 帧解析、`runs` 轮数与「上一轮 …」状态文案、`run_error` 提示、停止/发送、会话标题。
+**草稿持久化（issue #26）**：composer 输入内容按会话（`sid`）写入 `localStorage['murre.draft.<sid>']`（信封 `{at, text}`，`text` 上限 4KB 截断）；进入会话时初始化输入框为已存草稿；发送成功后清空并删除该键；写入时顺带清理同前缀超过 30 天的键；无 localStorage / 隐私模式抛错时静默降级为不持久化（不报错、不阻塞输入）。纯前端行为，不改后端与数据模型。
 **删除**：`sessions-panel`（D-1）、`appId` prop 与 `createSession({appId})`、页头那句「输入问题 → Pi 规划 → 技能/MCP 调用 → 最终回答」（`ChatPage.tsx:456`）、**右栏 `trace-card`（调用轨迹 + 原始事件流）、`trace`/`rawEvents`/`traceOpen` 状态、`runToTrace()`/`renderTrace()`、各 SSE 分支的 `setTrace(...)`、`.trace-*` CSS**（D-11；SSE 订阅与 `messages` 处理逻辑不变）。
 
 **两形态差异**
@@ -704,6 +705,7 @@ tab 内容：
 | V13 | 侧栏会话重命名（issue #12，两形态通用） | hover 会话行出现 `✎`（`.session-rename`）；点击或双击标题进入编辑态（`.session-edit-input` 出现并聚焦）；改标题按 Enter → Network `PATCH /api/sessions/<sid>` body `{title}`、200；侧栏该行与聊天页头标题即时更新；刷新后仍为新标题；空标题 Enter 不发请求；Esc 取消不发请求 |
 | V14 | 项目归档（issue #21，local 项目页 + 侧栏） | `/projects` 卡片菜单有 `归档`；点击后 Network `PATCH /api/projects/{pid}` body 含 `"archived":true` 且 200；卡片消失、`GET /api/projects` 不再返回该项目；头部出现 `显示已归档` 按钮，点击后卡片带 `已归档` 徽标、菜单变 `取消归档`；取消归档后卡片恢复。侧栏项目行有 `归档项目 <name>` 按钮（默认项目 `未归类` 的按钮 `disabled`）；归档项目行 `＋ 新建会话` 按钮 `disabled`；侧栏 `显示已归档项目` 切换可见归档项目 |
 | V15 | 侧栏会话行最后消息预览（issue #22，两形态通用） | 有消息的会话行标题下方出现 `.session-preview`（单行 ellipsis、`--muted` 小字），文本 = `GET /api/sessions` 该项的 `lastMessagePreview`（≤80 字符）；空会话（无消息）行**无** `.session-preview` 节点；刷新后预览仍在（来自库，不依赖内存）；预览文本不含 Markdown 记号（`#`、`` ` ``、`**`）；hover 行时 `title` 属性 = 完整预览文本 |
+| V16 | 聊天输入草稿持久化（issue #26，两形态通用） | 输入文字后刷新页面（F5），草稿仍在输入框；切换会话 A→B→A，各自草稿独立恢复；发送成功后草稿清空且不回填；无 localStorage 环境（隐私模式）静默降级不报错；同前缀超 30 天键被清理；单条超 4KB 被截断 |
 
 > 每轮取 10 条以内（V10 / V10b / V10c 三选一，按当轮页面）。
 
@@ -725,6 +727,7 @@ tab 内容：
 | W18 | 「导出 Markdown」（issue #13，B/S） | 同 V12；下载文件名不含 `项目/文档/文件` 字样（标题本身除外）；越权会话（他人 sid）点击 → `.bubble-error` 提示导出失败，不白屏 |
 | W19 | 侧栏会话重命名（issue #12） | hover 会话行出现 `✎`（`.session-rename`）；点击或双击标题进入编辑态（`.session-edit-input` 出现并聚焦）；改标题按 Enter → Network `PATCH /api/sessions/<sid>` body `{title}`、200；侧栏该行与聊天页头标题即时更新；刷新后仍为新标题；空标题 Enter 不发请求；Esc 取消不发请求；越权（他人 sid）→ 404 且标题不变 |
 | W20 | 侧栏会话行最后消息预览（issue #22，B/S） | 同 V15；另：bob 标签页（`?uid=bob`）看不到 alice 会话的预览（列表本身隔离，预览随列表隔离）；`<768px` 抽屉态与折叠态不渲染预览行（折叠态本就不渲染会话列表） |
+| W21 | 聊天输入草稿持久化（issue #26，B/S） | 同 V16；另：bob 标签页（`?uid=bob`）的草稿与 alice 隔离（键按 sid，sid 本身按 uid 隔离）；多标签页并发写同一 sid 为 last-write-wins（可接受） |
 
 ### 7.3 模型供应商 tab（v1.2）→ 已拆出
 
@@ -788,3 +791,4 @@ tab 内容：
 | 2026-12-31 | v1.8 | 会话重命名（issue #12）：§7.1 加 V13、§7.2 加 W19（侧栏会话行就地重命名判据，两形态通用，编号避开 #15/#13 的 V11/V12/W17/W18）；无路由/组件结构变化 |
 | 2027-01-01 | v1.9 | 项目归档（issue #21）：§2.1 卡片菜单加 `归档`/`取消归档` 与 `已归档` 徽标、头部 `显示已归档` 切换；§3.2 Sidebar 属性表加 `defaultProjectId` / `onArchiveProject` / `archiveError` / `showArchivedProjects` / `onToggleShowArchived`；§7.1 加 V14 判据（编号避开 #12 的 V13）；契约见 `docs/specs/03_data_and_api_contract.md` v1.8（`PATCH /api/projects/{pid}` 加 `archived` 字段，不新增端点） |
 | 2027-01-01 | v1.10 | 会话列表消息预览（issue #22）：§1.2 会话面板行加「最后消息预览」描述（`.session-preview`，null 不渲染）；§7.1 加 V15、§7.2 加 W20 判据（编号避开 #21 的 V14 / #12 的 W19）；无路由/组件属性变化（预览数据来自 `GET /api/sessions` 的 `lastMessagePreview`，契约见 `docs/specs/03_data_and_api_contract.md` v1.9） |
+| 2027-01-01 | v1.11 | 聊天输入草稿持久化（issue #26）：§2.2 composer 加草稿持久化说明（localStorage 键规则、4KB 截断、30 天清理、静默降级）；§7.1 加 V16、§7.2 加 W21 判据（编号避开 #22 的 V15/W20）；纯前端，不改后端/契约 |
