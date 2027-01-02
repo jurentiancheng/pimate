@@ -109,6 +109,10 @@ export default function App() {
   const [pickError, setPickError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [deletingSession, setDeletingSession] = useState<SessionSummary | null>(null);
+  // issue #44：会话重置确认（侧栏行操作 + 确认弹窗，复用删除会话的 Modal 模式）
+  const [resettingSession, setResettingSession] = useState<SessionSummary | null>(null);
+  // issue #44：重置当前打开会话后自增，通知 ChatPage 清空消息区（增量触发，sid 不变）
+  const [sessionResetSeq, setSessionResetSeq] = useState(0);
   // issue #21：项目归档——「显示已归档」切换（侧栏与项目页各自一份，互不影响）与归档错误提示
   const [showArchivedProjects, setShowArchivedProjects] = useState(false);
   const [archiveError, setArchiveError] = useState<string | null>(null);
@@ -384,6 +388,24 @@ export default function App() {
     }
   };
 
+  /** 会话重置（issue #44）：POST /api/sessions/{sid}/reset → 关弹窗 → 重拉列表 →
+   *  成功提示；重置当前打开会话时自增 sessionResetSeq 通知 ChatPage 清空消息（sid 不变）。
+   *  busy 会话（409 SESSION_BUSY）走 sideError 横幅链路，不弹成功反馈。 */
+  const resetSession = async () => {
+    if (!resettingSession) return;
+    const sid = resettingSession.sessionId;
+    try {
+      await api.resetSession(sid);
+      setResettingSession(null);
+      await loadSessions();
+      showOpFlash('已重置会话');
+      if (activeSid === sid) setSessionResetSeq((prev) => prev + 1);
+    } catch (e) {
+      setResettingSession(null);
+      setSideError(operationErrorText('重置会话', e));
+    }
+  };
+
   /** 会话重命名（issue #12）：成功后只更新本地列表标题，聊天页标题由 loadDetail 重拉 */
   const renameSession = async (sid: string, title: string) => {
     await api.renameSession(sid, title);
@@ -511,6 +533,7 @@ export default function App() {
         picking={picking}
         onOpenSession={openSession}
         onDeleteSession={(sid) => setDeletingSession(findSession(sid))}
+        onResetSession={(sid) => setResettingSession(findSession(sid))}
         onRenameSession={(sid, title) => renameSession(sid, title)}
         onPinSession={(sid, pinned) => pinSession(sid, pinned)}
         onCopySession={copySession}
@@ -578,11 +601,11 @@ export default function App() {
               <Route path="/" element={<Navigate to="/chat" replace />} />
               <Route
                 path="/chat"
-                element={<ChatPage isBS canRequest={canRequest} onSessionsChanged={loadSessions} sessions={sessions} />}
+                element={<ChatPage isBS canRequest={canRequest} onSessionsChanged={loadSessions} sessions={sessions} resetSeq={sessionResetSeq} />}
               />
               <Route
                 path="/chat/:sid"
-                element={<ChatPage isBS canRequest={canRequest} onSessionsChanged={loadSessions} sessions={sessions} />}
+                element={<ChatPage isBS canRequest={canRequest} onSessionsChanged={loadSessions} sessions={sessions} resetSeq={sessionResetSeq} />}
               />
               <Route path="/settings" element={<SettingsPage health={health} uid={uid} />} />
               <Route path="/projects/:pid/chat/:sid" element={<RedirectChatWithSid />} />
@@ -608,11 +631,11 @@ export default function App() {
                 <Route index element={<Navigate to="chat" replace />} />
                 <Route
                   path="chat"
-                  element={<ChatPage isBS={false} canRequest={canRequest} onSessionsChanged={loadSessions} sessions={sessions} />}
+                  element={<ChatPage isBS={false} canRequest={canRequest} onSessionsChanged={loadSessions} sessions={sessions} resetSeq={sessionResetSeq} />}
                 />
                 <Route
                   path="chat/:sid"
-                  element={<ChatPage isBS={false} canRequest={canRequest} onSessionsChanged={loadSessions} sessions={sessions} />}
+                  element={<ChatPage isBS={false} canRequest={canRequest} onSessionsChanged={loadSessions} sessions={sessions} resetSeq={sessionResetSeq} />}
                 />
                 <Route path="docs" element={<DocsPage />} />
                 <Route path="docs/:did" element={<DocsPage />} />
@@ -651,6 +674,26 @@ export default function App() {
       >
         <p className="muted">
           会话「{deletingSession?.title || deletingSession?.sessionId}」的消息记录会被删除，不能恢复。
+        </p>
+      </Modal>
+
+      <Modal
+        open={Boolean(resettingSession)}
+        title="重置会话？"
+        onClose={() => setResettingSession(null)}
+        footer={
+          <>
+            <button type="button" className="btn btn-ghost" onClick={() => setResettingSession(null)}>
+              取消
+            </button>
+            <button type="button" className="btn btn-danger" onClick={() => void resetSession()}>
+              重置
+            </button>
+          </>
+        }
+      >
+        <p className="muted">
+          将清空会话「{resettingSession?.title || resettingSession?.sessionId}」的全部历史消息，并重置 Pi 运行时上下文，不能恢复。会话本身保留（id 与项目归属不变）。
         </p>
       </Modal>
     </div>
