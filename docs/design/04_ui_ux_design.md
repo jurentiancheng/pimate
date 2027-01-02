@@ -347,6 +347,7 @@ page-head：h1「项目」/ 副标题「每个项目有独立的会话、文档�
 |---|---|
 | 数据 | `GET /api/projects/{pid}/files` → 树（目录 + 文件，含 `path`）；选中文件 `GET /api/projects/{pid}/file?path=<path>`（URL 编码） |
 | 树节点 | 目录：`▾/▸` + 名字，默认全部展开（P0 项目文件少；省折叠状态管理）；文件：图标 + 名字；**以 `.` 开头的条目默认隐藏**（页脚小字：`隐藏了 . 开头的文件`） |
+| 过滤（issue #49） | 树面板头行下方加可清空过滤输入框（`type="search"`，自带清空按钮）：输入后按名称/路径子串过滤文件树（大小写不敏感），仅保留含有命中文件的目录（无命中后代的目录隐藏，`.` 开头条目仍隐藏）；无命中时树区域显示 `没有匹配的文件`；清空后恢复完整树；过滤不影响当前选中文件的预览区与上传入口；≤767 宽树隐藏、走顶部下拉，过滤不涉及 |
 | 只读声明 | 顶部 `Badge tone="neutral"` `只读`，页脚一行 12px muted：`代码文件编辑在 P1（编程模式）开放；文档请在「文档」里编辑` |
 | 上传（issue #16） | 树面板头行 `上传` 按钮（`btn btn-ghost tiny`）→ 隐藏 `<input type="file" multiple>`；选择文件后立即逐个 `POST /api/projects/{pid}/files/upload`（multipart，`path` 传当前选中文件所在目录，未选中传空 = 项目根）；上传中按钮 `disabled` + `Spinner`；成功 → `loadTree()` 刷新 + 顶部 `Notice tone="ok"`（含文件名与大小，8s 后自动消失）；单个失败 → `Notice tone="error"`（文件名 + 后端 message），不中断其余文件；>2MB 在前端先拦（`PAYLOAD_TOO_LARGE` 文案），后端 413 兜底 |
 | 跳到文档 | 树里 `docs/*.md` 项 hover 出现 `在文档中打开` 链接 → `/projects/:pid/docs/<name>` |
@@ -722,6 +723,7 @@ tab 内容：
 | V23 | 代码块一键复制（issue #40，两形态通用；文档/文件页预览同判据） | 助手回答中的 fenced 代码块（`.md-pre-wrap` 包裹的 `pre`）右上角出现 `复制` 按钮（`.md-copy`，hover 代码块时显性）；点击后 `navigator.clipboard.writeText` 收到代码块原始文本（不含首尾围栏与语言标注行），按钮短暂显示 `已复制`（1.5s 后恢复）；含引号/反斜杠/中文的代码块复制结果与原文一致；行内代码（非 fenced）不出现该按钮；流式输出中的代码块同样渲染按钮（复制当前已到达部分） |
 | V24 | 会话重置（issue #44，两形态通用） | hover 会话行出现 `↻`（`.session-reset`，置顶 `📌` 与重命名 `✎` 之间，`title`/`aria-label` 含「重置会话」）；点击弹出确认 Modal「重置会话？」，文案含「全部历史消息」「不能恢复」；点 `取消` → Modal 关闭且 **Network 无 `POST /api/sessions/<sid>/reset` 请求**；点 `重置` → Network `POST /api/sessions/{sid}/reset` body `{}`、200；Modal 关闭、`Notice tone="ok"`「已重置会话」出现（2.5s 自动消失）；侧栏刷新后该会话 `lastMessagePreview` 消失（列表重拉）；重置当前打开会话时聊天区消息清空（`.bubble-row` 数归零或空态）；会话 busy（流式进行中）时点 `重置` → 409 `SESSION_BUSY`，横幅提示含错误码、**无** `Notice tone="ok"`、消息区不变 |
 | V25 | 文档导出 Markdown（issue #42，仅形态 1 文档页） | 打开任一文档后工具条出现 `导出 Markdown` 按钮；点击后浏览器下载文件名 = 文档名（已含 `.md` 不重复追加）；下载内容 = 页面原始 Markdown 文本（不做渲染转换）；空内容文档点击不报错、产出空内容文件；读取中/读取失败时按钮 `disabled`；未选中文档（无 `:did`）时无该按钮 |
+| V26 | 文件树过滤框（issue #49，仅形态 1 `/projects/:pid/files`） | `.file-tree` 内有过滤输入框（`input.file-tree-filter-input[type=search][aria-label=过滤文件]`）；输入关键词后树只显示名称/路径包含关键词的文件（大小写不敏感，如搜 `A.MD` 命中 `docs/a.md`），且仅保留含有命中文件的目录（无命中后代的目录隐藏）；`.` 开头条目仍隐藏；无命中时树区域显示 `没有匹配的文件`；清空输入后恢复完整树；过滤不改变 `?path=` 选中、预览区与上传入口；过滤逻辑为纯函数（`format.ts filterTreeNodes`），单测覆盖无命中/单命中/大小写不敏感/空过滤/目录因命中后代保留/`.` 仍隐藏 |
 
 > 每轮取 10 条以内（V10 / V10b / V10c 三选一，按当轮页面）。
 
@@ -823,3 +825,4 @@ tab 内容：
 | 2027-01-02 | pending | 代码块一键复制（issue #40）：`Markdown` 组件覆写 `pre` 渲染 `.md-pre-wrap` 包裹层 + `.md-copy` 复制按钮（hover 显性、点击 `navigator.clipboard.writeText`、短暂显示「已复制」）；纯函数 `codeBlock.ts codeBlockText` 提取代码块原始文本 + 单测 `codeBlock.test.ts`；§7.1 加 V23 判据（编号避开 #39 的 V22）；纯前端，不改后端/契约、不新增依赖（react-markdown v10 `components` 覆写） |
 | 2027-01-02 | pending | 会话重置入口（issue #44）：侧栏会话行 hover 出 `↻`（`.session-reset`，置顶与重命名之间）+ 确认 Modal（复用删除会话语义）→ `POST /api/sessions/{sid}/reset`；成功后 `useFlash`「已重置会话」+ 重拉侧栏列表；重置当前打开会话时 `ChatPage` 经 `resetSeq` 增量同步清空消息/runs/分页；busy（409 `SESSION_BUSY`）走 `sideError` 横幅链路；§2.2 交互表加行、§3.2 Sidebar 属性表加 `onResetSession`、§7.1 加 V24、§7.2 加 W27 判据（编号避开 #40 的 V23）；纯前端，不改后端/契约、不新增依赖（reset 端点为既有能力） |
 | 2027-01-02 | pending | 文档导出 Markdown（issue #42）：§2.3 工具条加 `导出 Markdown` 按钮（当前文档原始 Markdown 经 Blob 下载为 `<文档名>.md`，读取中/读取失败禁用，空文档可用）；纯函数 `format.ts docExportFileName`（`.md` 后缀不重复追加）+ 单测 `format.test.ts`；§7.1 加 V25 判据（编号避开 #44 的 V24；仅形态 1，B/S 无文档页故不加 W 行）；纯前端，不改后端/契约、不新增依赖 |
+| 2027-01-03 | pending | 文件树过滤框（issue #49）：§2.4 规格表加「过滤」行（树面板头行下方可清空过滤输入框、路径子串大小写不敏感、目录因命中后代保留、空态 `没有匹配的文件`）；§7.1 加 V26 判据（编号避开 #42 的 V25；仅形态 1，B/S 无文件页故不加 W 行）；纯函数 `format.ts filterTreeNodes` + 单测 `format.test.ts`；纯前端，不改后端/契约、不新增依赖 |

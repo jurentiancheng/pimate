@@ -139,6 +139,39 @@ export function highlightSegments(text: string, query: string): HighlightSegment
   return segments;
 }
 
+/** 文件树过滤节点（issue #49）：与 FilesPage 的 TreeNode 兼容的最小结构形状 */
+export interface FileFilterNode {
+  name: string;
+  path: string;
+  kind: 'file' | 'dir';
+  children?: FileFilterNode[];
+}
+
+/**
+ * 文件树过滤（issue #49）：保留路径包含查询词子串的文件（大小写不敏感）；
+ * 目录仅在「含有命中后代」时保留（无命中后代的目录隐藏）；
+ * `.` 开头的路径段仍隐藏（与 buildTree 规则一致，过滤时防御性再应用）；
+ * 查询 trim 后为空 → 原样返回，不过滤。
+ */
+export function filterTreeNodes(nodes: FileFilterNode[], query: string): FileFilterNode[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return nodes;
+  const walk = (list: FileFilterNode[]): FileFilterNode[] => {
+    const out: FileFilterNode[] = [];
+    for (const n of list) {
+      if (n.path.split('/').filter(Boolean).some((s) => s.startsWith('.'))) continue;
+      if (n.kind === 'dir') {
+        const kids = walk(n.children ?? []);
+        if (kids.length > 0) out.push({ ...n, children: kids });
+      } else if (n.path.toLowerCase().includes(q)) {
+        out.push(n);
+      }
+    }
+    return out;
+  };
+  return walk(nodes);
+}
+
 export function timeStr(ts: number = Date.now()): string {
   const d = new Date(ts);
   const p = (n: number) => String(n).padStart(2, '0');

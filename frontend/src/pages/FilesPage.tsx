@@ -4,6 +4,8 @@ import * as api from '../api';
 import { Badge, Empty, Notice, Skeleton, Spinner } from '../components/ui';
 import { DocIcon, FileIcon, FolderIcon } from '../components/icons';
 import { Markdown } from '../components/Markdown';
+import { filterTreeNodes } from '../format';
+import type { FileFilterNode } from '../format';
 import { useMediaQuery } from '../useMediaQuery';
 import type { ProjectFileNode } from '../types';
 
@@ -52,7 +54,7 @@ function TreeView({
   activePath,
   onSelect,
 }: {
-  nodes: TreeNode[];
+  nodes: FileFilterNode[];
   depth?: number;
   pid: string;
   activePath: string | null;
@@ -67,7 +69,7 @@ function TreeView({
               <FolderIcon />
               <span className="ellipsis">{n.name}</span>
             </div>
-            <TreeView nodes={n.children} depth={depth + 1} pid={pid} activePath={activePath} onSelect={onSelect} />
+            <TreeView nodes={n.children ?? []} depth={depth + 1} pid={pid} activePath={activePath} onSelect={onSelect} />
           </div>
         ) : (
           <div
@@ -101,6 +103,8 @@ export default function FilesPage() {
   const [files, setFiles] = useState<ProjectFileNode[]>([]);
   const [loading, setLoading] = useState(true);
   const [treeError, setTreeError] = useState<string | null>(null);
+  // 文件树过滤关键词（issue #49）：空 = 不过滤
+  const [filterQuery, setFilterQuery] = useState('');
 
   const [content, setContent] = useState('');
   const [reading, setReading] = useState(false);
@@ -116,6 +120,8 @@ export default function FilesPage() {
   const uploadMsgTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const tree = useMemo(() => buildTree(files), [files]);
+  // issue #49：纯函数过滤（空过滤原样返回）；目录仅因含命中后代而保留
+  const filteredTree = useMemo(() => filterTreeNodes(tree, filterQuery), [tree, filterQuery]);
 
   const loadTree = useCallback(async () => {
     setLoading(true);
@@ -257,6 +263,16 @@ export default function FilesPage() {
             </button>
           </span>
         </div>
+        <div className="file-tree-filter">
+          <input
+            type="search"
+            className="input file-tree-filter-input"
+            value={filterQuery}
+            placeholder="过滤文件（名称 / 路径）"
+            aria-label="过滤文件"
+            onChange={(e) => setFilterQuery(e.target.value)}
+          />
+        </div>
         <input
           ref={fileInputRef}
           type="file"
@@ -290,12 +306,16 @@ export default function FilesPage() {
             </div>
           ) : null}
           {!loading && !treeError ? (
-            <TreeView
-              nodes={tree}
-              pid={pid}
-              activePath={selected}
-              onSelect={(path) => setParams({ path })}
-            />
+            filterQuery.trim() && filteredTree.length === 0 ? (
+              <div className="muted small pad">没有匹配的文件</div>
+            ) : (
+              <TreeView
+                nodes={filteredTree}
+                pid={pid}
+                activePath={selected}
+                onSelect={(path) => setParams({ path })}
+              />
+            )
           ) : null}
         </div>
         <div className="file-tree-foot muted small">隐藏了 . 开头的文件</div>
