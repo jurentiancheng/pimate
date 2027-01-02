@@ -29,6 +29,21 @@ const SUGGESTIONS_BS = [
   { label: '整理要点', text: '把上面的结论整理成要点' },
 ];
 
+/** 首屏/每页消息数（issue #34 分页）：与后端 DETAIL_DEFAULT_PAGE_SIZE 对齐 */
+const PAGE_SIZE = 50;
+
+/** 历史消息 → Msg（seq 编进 id，供「加载更早」与「从此分支」使用） */
+function historyToMsgs(
+  messages: Array<{ seq: number; role: 'user' | 'assistant'; content: string; at: string }>,
+): Msg[] {
+  return messages.map((m) => ({
+    id: `h_${m.seq}`,
+    role: m.role,
+    text: m.content,
+    at: Date.parse(m.at) || Date.now(),
+  }));
+}
+
 /**
  * 会话页（docs/design/04_ui_ux_design.md §2.2）：单列消息区 + composer。
  * 04 D-11：右侧面板整体移除；SSE 订阅、runs 落库、thinking 详情保持不变。
@@ -84,6 +99,10 @@ export default function ChatPage({
   const [exporting, setExporting] = useState(false);
   // 从历史消息分支（issue #28）：正在分支的消息 id → 防重复提交
   const [forkingMsg, setForkingMsg] = useState<string | null>(null);
+  // 长会话分页（issue #34）：首屏只取最近 PAGE_SIZE 条；「加载更早」向前追加一页
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const [earlierError, setEarlierError] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const seenSeqRef = useRef<Set<number>>(new Set());
@@ -91,6 +110,8 @@ export default function ChatPage({
   const messageListRef = useRef<HTMLDivElement | null>(null);
   const skipLoadRef = useRef<string | null>(null);
   const lastSentRef = useRef('');
+  // 「加载更早」（issue #34）：插入旧消息前记录滚动锚点，渲染后恢复，避免视口跳动
+  const earlierAnchorRef = useRef<{ el: HTMLElement; offset: number } | null>(null);
 
   const suggestions = isBS ? SUGGESTIONS_BS : SUGGESTIONS_PROJECT;
 
@@ -98,22 +119,19 @@ export default function ChatPage({
     setSessionLoading(true);
     setLoadError(null);
     setSessionMissing(false);
+    setHasMore(false);
+    setEarlierError(null);
     try {
-      const detail = await api.getSessionDetail(id);
+      // 长会话分页（issue #34）：首屏只取最近 PAGE_SIZE 条 + page.hasMore 决定是否显示「加载更早」
+      const detail = await api.getSessionDetail(id, { limit: PAGE_SIZE });
       setSession({
         sessionId: detail.sessionId,
         status: 'ready',
         title: detail.title,
         projectId: detail.projectId,
       } as SessionInfo);
-      setMessages(
-        detail.messages.map((m) => ({
-          id: `h_${m.seq}`,
-          role: m.role,
-          text: m.content,
-          at: Date.parse(m.at) || Date.now(),
-        })),
-      );
+      setMessages(historyToMsgs(detail.messages));
+      setHasMore(Boolean(detail.page?.hasMore));
       setRuns(detail.runs ?? []);
       setLastRun(
         detail.runs.length
@@ -131,6 +149,63 @@ export default function ChatPage({
       setSessionLoading(false);
     }
   }, []);
+
+  // 「加载更早消息」（issue #34）：取 seq < 当前最早历史消息 seq 的一页，向前插入顶部。
+  // 滚动位置：插入前记录当前顶部消息元素与滚动偏移，渲染后恢复（视口不跳动）。
+  // 并发保护：流式追加中的新消息按 seq 归并在底部，不受影响（历史消息 id 为 h_<seq>，天然有序）。
+  const loadEarlier = useCallback(async () => {
+    const id = session?.sessionId ?? sid;
+    if (!id || loadingEarlier || !hasMore) return;
+    const firstHistory = messages.find((m) => m.id.startsWith('h_'));
+    const beforeSeq = firstHistory ? Number(firstHistory.id.slice(2)) : undefined;
+    if (beforeSeq != null && (!Number.isInteger(beforeSeq) || beforeSeq < 1)) return;
+    setLoadingEarlier(true);
+    setEarlierError(null);
+    // 锚点：当前视口顶部第一条消息（加载后它应回到同一位置）
+    const listEl = messageListRef.current;
+    const anchorEl = listEl?.querySelector<HTMLElement>('.bubble-row');
+    if (listEl && anchorEl) {
+      const listTop = listEl.getBoundingClientRect().top;
+      earlierAnchorRef.current = {
+        el: anchorEl,
+        offset: anchorEl.getBoundingClientRect().top - listTop,
+      };
+    }
+    try {
+      const detail = await api.getSessionDetail(
+        id,
+        beforeSeq != null ? { limit: PAGE_SIZE, beforeSeq } : { limit: PAGE_SIZE },
+      );
+      const older = historyToMsgs(detail.messages);
+      setHasMore(Boolean(detail.page?.hasMore));
+      if (older.length) {
+        // 按 seq 去重后插入顶部（并发流式不会写历史消息 id，正常不会撞；防御性处理）
+        setMessages((prev) => {
+          const known = new Set(prev.map((m) => m.id));
+          const fresh = older.filter((m) => !known.has(m.id));
+          return [...fresh, ...prev];
+        });
+      } else {
+        setHasMore(false);
+      }
+    } catch (e) {
+      setEarlierError((e as api.ApiError).message);
+    } finally {
+      setLoadingEarlier(false);
+    }
+  }, [session, sid, messages, loadingEarlier, hasMore]);
+
+  // 「加载更早」渲染后恢复滚动位置（issue #34）：锚点元素重新对齐到原偏移
+  useEffect(() => {
+    const anchor = earlierAnchorRef.current;
+    const listEl = messageListRef.current;
+    if (!anchor || !listEl) return;
+    earlierAnchorRef.current = null;
+    // 锚点元素仍挂在列表里（历史消息只增不删）→ 按原偏移恢复；被回收则保持现状不跳
+    if (listEl.contains(anchor.el)) {
+      listEl.scrollTop = anchor.el.offsetTop - anchor.offset;
+    }
+  }, [messages]);
 
   useEffect(() => {
     if (!sid) {
@@ -442,6 +517,19 @@ export default function ChatPage({
           </div>
 
           <div className="messages" ref={messageListRef}>
+            {hasMore && !sessionLoading ? (
+              <div className="load-earlier">
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={loadingEarlier || streaming}
+                  onClick={() => void loadEarlier()}
+                >
+                  {loadingEarlier ? '加载中…' : '加载更早消息'}
+                </button>
+                {earlierError ? <span className="muted small">加载失败：{earlierError}</span> : null}
+              </div>
+            ) : null}
             {sessionLoading ? (
               <>
                 {[0, 1, 2].map((i) => (

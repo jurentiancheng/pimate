@@ -902,6 +902,15 @@ pre,
   gap: 16px;
 }
 
+/* 长会话「加载更早消息」（issue #34）：顶部入口，居中一行 */
+.load-earlier {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
 .bubble-row {
   display: flex;
   align-items: flex-start;
