@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test:identity": "node --experimental-strip-types --test src/identity.test.ts",
     "test:format": "node --experimental-strip-types --test src/format.test.ts",
+    "test:codeblock": "node --experimental-strip-types --test src/codeBlock.test.ts",
     "mock": "node mock/server.mjs"
   },
   "dependencies": {
