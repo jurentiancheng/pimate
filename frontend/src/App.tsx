@@ -392,6 +392,14 @@ export default function App() {
     showOpFlash('已重命名');
   };
 
+  /** 会话置顶 / 取消置顶（issue #24）：成功后重拉列表（置顶优先排序由后端给出） */
+  const pinSession = async (sid: string, pinned: boolean) => {
+    await api.pinSession(sid, pinned);
+    await loadSessions();
+    // issue #27：成功侧即时反馈
+    showOpFlash(pinned ? '已置顶' : '已取消置顶');
+  };
+
   /** 壳层「重试」：IPC 里壳层会清零重试计数并重启 sidecar（10 §4） */
   const retrySidecar = async () => {
     if (!murre?.restartSidecar) return;
@@ -493,6 +501,7 @@ export default function App() {
         onOpenSession={openSession}
         onDeleteSession={(sid) => setDeletingSession(findSession(sid))}
         onRenameSession={(sid, title) => renameSession(sid, title)}
+        onPinSession={(sid, pinned) => pinSession(sid, pinned)}
         onSwitchUser={() => setSwitchOpen(true)}
         defaultProjectId={projects.find((p) => p.name === '未归类')?.id ?? null}
         onArchiveProject={(pid, archived) => void archiveProject(pid, archived)}

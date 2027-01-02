@@ -250,6 +250,13 @@ export const renameSession = (id: string, title: string) =>
     body: JSON.stringify({ title }),
   });
 
+/** 会话置顶 / 取消置顶（issue #24）：PATCH body {pinned: true/false}；true 置顶、false 取消 */
+export const pinSession = (id: string, pinned: boolean) =>
+  request<SessionInfo>(`/sessions/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ pinned }),
+  });
+
 export const resetSession = (id: string) =>
   request<{ ok?: boolean }>(`/sessions/${encodeURIComponent(id)}/reset`, { method: 'POST', body: '{}' });
 

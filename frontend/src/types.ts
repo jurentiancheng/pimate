@@ -53,6 +53,8 @@ export interface SessionInfo {
   skills?: SessionSkillRef[];
   mcpServers?: SessionMcpRef[];
   pi?: { pid?: number; restarts?: number; uptimeSec?: number };
+  /** issue #24：置顶时间（ISO）；null/缺省 = 未置顶 */
+  pinnedAt?: string | null;
 }
 
 /** 项目（docs/requirements/01_product_framework.md §3.7）：会话、文档与文件都归项目 */
@@ -159,6 +161,8 @@ export interface SessionSummary {
   tokens?: { input: number; output: number };
   /** issue #22：最后一条消息的纯文本预览（≤80 字符，超出带 …）；无消息为 null/缺省，侧栏不渲染该行 */
   lastMessagePreview?: string | null;
+  /** issue #24：置顶时间（ISO）；null/缺省 = 未置顶。置顶会话在列表中排最前 */
+  pinnedAt?: string | null;
   live?: boolean;
   status?: string;
 }

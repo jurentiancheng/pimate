@@ -5,7 +5,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { docFileName, exportFileName, operationErrorText, redactProviderError, sessionMarkdown } from './format.ts';
+import {
+  docFileName,
+  exportFileName,
+  highlightSegments,
+  operationErrorText,
+  redactProviderError,
+  sessionMarkdown,
+} from './format.ts';
 
 test('redactProviderError：Key 与 Bearer 一律打码', () => {
   assert.equal(redactProviderError('bad key sk-abcdef123456 for host'), 'bad key sk-*** for host');
@@ -84,4 +91,74 @@ test('operationErrorText：带错误码的失败文案（issue #27 验收 1）',
 test('operationErrorText：code 缺失时不拼空括号', () => {
   assert.equal(operationErrorText('删除', new Error('network down')), '删除失败：network down');
   assert.equal(operationErrorText('删除', new TypeError('Failed to fetch')), '删除失败：Failed to fetch');
+});
+
+test('highlightSegments：空查询 / 空文本 → 单个未命中片段（issue #36 验收 2）', () => {
+  assert.deepEqual(highlightSegments('报销制度', ''), [{ text: '报销制度', hit: false }]);
+  assert.deepEqual(highlightSegments('报销制度', '   '), [{ text: '报销制度', hit: false }]);
+  assert.deepEqual(highlightSegments('', '报销'), [{ text: '', hit: false }]);
+  assert.deepEqual(highlightSegments('', ''), [{ text: '', hit: false }]);
+});
+
+test('highlightSegments：无命中 → 单个未命中片段', () => {
+  assert.deepEqual(highlightSegments('报销制度', '工资'), [{ text: '报销制度', hit: false }]);
+});
+
+test('highlightSegments：单命中（含首尾）', () => {
+  assert.deepEqual(highlightSegments('报销制度', '报销'), [
+    { text: '报销', hit: true },
+    { text: '制度', hit: false },
+  ]);
+  assert.deepEqual(highlightSegments('报销', '报销'), [{ text: '报销', hit: true }]);
+  assert.deepEqual(highlightSegments('a报销', '报销'), [
+    { text: 'a', hit: false },
+    { text: '报销', hit: true },
+  ]);
+});
+
+test('highlightSegments：多命中', () => {
+  assert.deepEqual(highlightSegments('报销制度和报销流程', '报销'), [
+    { text: '报销', hit: true },
+    { text: '制度和', hit: false },
+    { text: '报销', hit: true },
+    { text: '流程', hit: false },
+  ]);
+});
+
+test('highlightSegments：大小写不敏感', () => {
+  assert.deepEqual(highlightSegments('Hello World', 'hello'), [
+    { text: 'Hello', hit: true },
+    { text: ' World', hit: false },
+  ]);
+  assert.deepEqual(highlightSegments('MiXeD case', 'mixed'), [
+    { text: 'MiXeD', hit: true },
+    { text: ' case', hit: false },
+  ]);
+});
+
+test('highlightSegments：查询含正则特殊字符按字面量处理（issue #36 风险）', () => {
+  // `.` 不当任意字符用：`a.b` 只命中字面 a.b，不命中 axb
+  assert.deepEqual(highlightSegments('a.b aXb', 'a.b'), [
+    { text: 'a.b', hit: true },
+    { text: ' aXb', hit: false },
+  ]);
+  // `*`、`(`、`)`、`+`、`?` 等同样按字面量
+  assert.deepEqual(highlightSegments('价格 1*2 (含税)', '1*2'), [
+    { text: '价格 ', hit: false },
+    { text: '1*2', hit: true },
+    { text: ' (含税)', hit: false },
+  ]);
+  // `$` 与 `^` 字面量
+  assert.deepEqual(highlightSegments('总额 $100 ^开头', '$1'), [
+    { text: '总额 ', hit: false },
+    { text: '$1', hit: true },
+    { text: '00 ^开头', hit: false },
+  ]);
+});
+
+test('highlightSegments：查询词首尾空白先 trim（与搜索过滤行为一致）', () => {
+  assert.deepEqual(highlightSegments('报销制度', '  报销  '), [
+    { text: '报销', hit: true },
+    { text: '制度', hit: false },
+  ]);
 });
