@@ -235,6 +235,134 @@ def test_fork_running_session_only_copies_persisted(client: TestClient) -> None:
     assert len(_messages(client, ALICE, resp.json()["sessionId"])) == 2
 
 
+def test_fork_copy_to_another_project(client: TestClient) -> None:
+    """issue #39：传 projectId = 复制到另一项目——副本沿用源标题（无「 · 分支」后缀）、
+    归属目标项目；源会话的消息数与归属项目不变。"""
+    src = client.post("/api/projects", json={"name": "src-proj"}, headers=ALICE).json()
+    dst = client.post("/api/projects", json={"name": "dst-proj"}, headers=ALICE).json()
+    sid = _make_session(client, ALICE, "技术讨论", src["id"])
+    db = client.app.state.db  # type: ignore[attr-defined]
+    _seed_messages(
+        db,
+        sid,
+        [("user", "问题一"), ("assistant", "回答一"), ("user", "问题二")],
+    )
+
+    # 全量复制：upToSeq = 最大 seq（3 条全带上）
+    resp = client.post(
+        f"/api/sessions/{sid}/fork",
+        json={"upToSeq": 3, "projectId": dst["id"]},
+        headers=ALICE,
+    )
+    assert resp.status_code == 201, resp.text
+    body = resp.json()
+    copied = body["sessionId"]
+    assert copied != sid
+    assert body["projectId"] == dst["id"]
+    assert body["title"] == "技术讨论"  # 不加「 · 分支」后缀
+    assert body["messageCount"] == 3
+
+    # 副本消息与原会话一致（seq/role/content 原样、顺序不变）
+    assert _messages(client, ALICE, copied) == [
+        (1, "user", "问题一"),
+        (2, "assistant", "回答一"),
+        (3, "user", "问题二"),
+    ]
+    # 源会话不受影响：3 条都在、仍归属源项目
+    assert len(_messages(client, ALICE, sid)) == 3
+    src_items = {
+        i["sessionId"]: i for i in client.get("/api/sessions", params={"projectId": src["id"]}, headers=ALICE).json()["items"]
+    }
+    assert src_items[sid]["projectId"] == src["id"]
+    assert src_items[sid]["messageCount"] == 3
+    # 副本出现在目标项目分组
+    dst_items = {
+        i["sessionId"]: i for i in client.get("/api/sessions", params={"projectId": dst["id"]}, headers=ALICE).json()["items"]
+    }
+    assert copied in dst_items
+    assert dst_items[copied]["title"] == "技术讨论"
+    assert dst_items[copied]["projectId"] == dst["id"]
+
+
+def test_fork_copy_title_rules(client: TestClient) -> None:
+    """issue #39：复制语义标题规则——沿用源标题；空/占位名用「新会话」；超 60 字符截断；都不加后缀。"""
+    src = client.post("/api/projects", json={"name": "copy-title-src"}, headers=ALICE).json()
+    dst = client.post("/api/projects", json={"name": "copy-title-dst"}, headers=ALICE).json()
+    db = client.app.state.db  # type: ignore[attr-defined]
+
+    # 空标题 → 新会话（不加后缀）
+    sid = _make_session(client, ALICE, "", src["id"])
+    _seed_messages(db, sid, [("user", "q")])
+    resp = client.post(f"/api/sessions/{sid}/fork", json={"upToSeq": 1, "projectId": dst["id"]}, headers=ALICE)
+    assert resp.status_code == 201
+    assert resp.json()["title"] == "新会话"
+
+    # 占位名「未命名会话」→ 新会话
+    sid2 = _make_session(client, ALICE, "未命名会话", src["id"])
+    _seed_messages(db, sid2, [("user", "q")])
+    resp2 = client.post(f"/api/sessions/{sid2}/fork", json={"upToSeq": 1, "projectId": dst["id"]}, headers=ALICE)
+    assert resp2.status_code == 201
+    assert resp2.json()["title"] == "新会话"
+
+    # 长标题（70 字符）→ 截断至 60（与重命名同限）
+    long_title = "长" * 70
+    sid3 = _make_session(client, ALICE, long_title, src["id"])
+    _seed_messages(db, sid3, [("user", "q")])
+    resp3 = client.post(f"/api/sessions/{sid3}/fork", json={"upToSeq": 1, "projectId": dst["id"]}, headers=ALICE)
+    assert resp3.status_code == 201
+    assert resp3.json()["title"] == "长" * 60
+    assert len(resp3.json()["title"]) == 60
+
+
+def test_fork_copy_same_project_conflict(client: TestClient) -> None:
+    """issue #39：目标项目与源项目相同 → 409 BAD_REQUEST（消息说明「目标项目与源会话相同」）。"""
+    pid = client.post("/api/projects", json={"name": "same-proj"}, headers=ALICE).json()["id"]
+    sid = _make_session(client, ALICE, "同项目", pid)
+    db = client.app.state.db  # type: ignore[attr-defined]
+    _seed_messages(db, sid, [("user", "q")])
+
+    resp = client.post(f"/api/sessions/{sid}/fork", json={"upToSeq": 1, "projectId": pid}, headers=ALICE)
+    assert resp.status_code == 409, resp.text
+    err = resp.json()["error"]
+    assert err["code"] == "BAD_REQUEST"
+    assert "相同" in err["message"]
+    # 冲突时不产生新会话
+    items = client.get("/api/sessions", params={"projectId": pid}, headers=ALICE).json()["items"]
+    assert [i["sessionId"] for i in items] == [sid]
+
+
+def test_fork_copy_project_not_found_and_isolation(client: TestClient) -> None:
+    """issue #39：目标项目不存在或属于他人 → 404 PROJECT_NOT_FOUND（不泄露存在性）。"""
+    src = client.post("/api/projects", json={"name": "copy-iso-src"}, headers=ALICE).json()
+    sid = _make_session(client, ALICE, "隔离", src["id"])
+    db = client.app.state.db  # type: ignore[attr-defined]
+    _seed_messages(db, sid, [("user", "q")])
+
+    # bob 的项目（alice 不可见）→ 404 PROJECT_NOT_FOUND
+    bob_proj = client.post("/api/projects", json={"name": "bob-proj"}, headers=BOB).json()
+    resp = client.post(
+        f"/api/sessions/{sid}/fork", json={"upToSeq": 1, "projectId": bob_proj["id"]}, headers=ALICE
+    )
+    assert resp.status_code == 404, resp.text
+    assert resp.json()["error"]["code"] == "PROJECT_NOT_FOUND"
+
+    # 不存在的项目 id → 同样 404 PROJECT_NOT_FOUND（同码不泄露）
+    resp2 = client.post(
+        f"/api/sessions/{sid}/fork", json={"upToSeq": 1, "projectId": "p_000000000000"}, headers=ALICE
+    )
+    assert resp2.status_code == 404
+    assert resp2.json()["error"]["code"] == "PROJECT_NOT_FOUND"
+
+    # 非法格式的项目 id → 同样 404（不进 SQL，按不存在处理）
+    resp3 = client.post(f"/api/sessions/{sid}/fork", json={"upToSeq": 1, "projectId": "not-a-pid"}, headers=ALICE)
+    assert resp3.status_code == 404
+    assert resp3.json()["error"]["code"] == "PROJECT_NOT_FOUND"
+
+    # 冲突/404 都不该产生新会话：源项目会话数仍为 1
+    items = client.get("/api/sessions", params={"projectId": src["id"]}, headers=ALICE).json()["items"]
+    assert [i["sessionId"] for i in items] == [sid]
+
+
 def test_fork_no_db_mode_returns_500(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """无库模式（无 SQLite/PG）→ 501 INTERNAL_ERROR，与 reset/导出一致。"""
 
