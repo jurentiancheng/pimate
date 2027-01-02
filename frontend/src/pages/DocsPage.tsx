@@ -4,7 +4,7 @@ import * as api from '../api';
 import { Badge, Empty, Field, Modal, Notice, Skeleton, Spinner } from '../components/ui';
 import { DocIcon } from '../components/icons';
 import { Markdown } from '../components/Markdown';
-import { DOC_NAME_ERROR, docFileName, operationErrorText, FLASH_OK_MS } from '../format';
+import { DOC_NAME_ERROR, docExportFileName, docFileName, operationErrorText, FLASH_OK_MS } from '../format';
 import { useFlash } from '../useFlash';
 import { confirmLeave, setLeaveGuard } from '../leaveGuard';
 import { useMediaQuery } from '../useMediaQuery';
@@ -34,6 +34,8 @@ export default function DocsPage() {
   const [creating, setCreating] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // issue #42：导出 Markdown（前端拼 Blob 下载，同会话导出 #13 的零后端路径）
+  const [exporting, setExporting] = useState(false);
   // issue #27：删除文档成功后的轻量提示（自动消失 + 可手动关闭）
   const { flash: opFlash, show: showOpFlash, dismiss: dismissOpFlash } = useFlash(FLASH_OK_MS);
 
@@ -130,6 +132,28 @@ export default function DocsPage() {
     setDirty(false);
     navigate(`/projects/${pid}/docs/${encodeURIComponent(name)}`);
   };
+
+  // 导出 Markdown（issue #42）：把当前打开文档的原始 Markdown 文本经 Blob 下载为 <文档名>.md。
+  // 内容以页面 text 态为准（读取成功即与库一致），不做渲染转换；空文档导出为空内容文件不报错；
+  // 未选中 / 读取失败 / 读取中时按钮禁用（见工具条 disabled）。
+  const exportMarkdown = useCallback(() => {
+    if (!did || reading || readError || exporting) return;
+    setExporting(true);
+    try {
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = docExportFileName(did);
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setSaveError(`导出失败：${(e as Error).message}`);
+    } finally {
+      setExporting(false);
+    }
+  }, [did, text, reading, readError, exporting]);
 
   const createDoc = async () => {
     const name = docFileName(newName);
@@ -310,6 +334,15 @@ export default function DocsPage() {
                     {saving ? '保存中…' : '保存'}
                   </button>
                 ) : null}
+                <button
+                  type="button"
+                  className="btn btn-chip"
+                  title="导出为 Markdown"
+                  disabled={reading || Boolean(readError) || exporting}
+                  onClick={() => void exportMarkdown()}
+                >
+                  {exporting ? '导出中…' : '导出 Markdown'}
+                </button>
                 <button type="button" className="btn btn-ghost danger-ghost" onClick={() => setDeleteOpen(true)}>
                   删除
                 </button>

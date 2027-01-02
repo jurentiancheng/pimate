@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  docExportFileName,
   docFileName,
   exportFileName,
   highlightSegments,
@@ -47,6 +48,15 @@ test('exportFileName：会话标题清理非法字符 + .md（issue #13 验收 1
   assert.equal(exportFileName(''), '会话.md');
   assert.equal(exportFileName('x'.repeat(100)), `${'x'.repeat(80)}.md`); // 上限 80
   assert.ok(!/[\\/:*?"<>|]/.test(exportFileName('a\\b/c:d.md')), '结果不含非法字符');
+});
+
+test('docExportFileName：文档名 .md 后缀不重复追加（issue #42 验收 2）', () => {
+  assert.equal(docExportFileName('方案.md'), '方案.md');
+  assert.equal(docExportFileName('方案'), '方案.md');
+  assert.equal(docExportFileName('  方案.md  '), '方案.md');
+  assert.equal(docExportFileName('A.MD'), 'A.MD'); // 大小写不敏感判后缀，原样保留
+  assert.equal(docExportFileName(''), '文档.md'); // 空名兜底
+  assert.equal(docExportFileName('a-b_c.1.md'), 'a-b_c.1.md');
 });
 
 test('sessionMarkdown：按时间顺序、角色标记清晰（issue #13 验收 2）', () => {
