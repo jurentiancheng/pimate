@@ -2390,6 +2390,17 @@ pre,
   width: 260px;
 }
 
+/* 文件树过滤框（issue #49）：search input 自带清空按钮 */
+.file-tree-filter {
+  padding: 6px 10px 2px;
+}
+
+.file-tree-filter-input {
+  width: 100%;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
 .tree-row {
   display: flex;
   align-items: center;

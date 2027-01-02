@@ -9,6 +9,7 @@ import {
   docExportFileName,
   docFileName,
   exportFileName,
+  filterTreeNodes,
   highlightSegments,
   operationErrorText,
   redactProviderError,
@@ -171,4 +172,107 @@ test('highlightSegments：查询词首尾空白先 trim（与搜索过滤行为�
     { text: '报销', hit: true },
     { text: '制度', hit: false },
   ]);
+});
+
+/* ------------------------- 文件树过滤（issue #49） ------------------------- */
+
+test('filterTreeNodes：空过滤（含纯空白）原样返回，不过滤（issue #49 验收 1）', () => {
+  const nodes = [{ name: 'a.md', path: 'a.md', kind: 'file' as const }];
+  assert.equal(filterTreeNodes(nodes, ''), nodes);
+  assert.equal(filterTreeNodes(nodes, '   '), nodes);
+});
+
+test('filterTreeNodes：单命中 / 无命中（名称/路径子串、大小写不敏感）', () => {
+  const nodes = [
+    { name: 'a.md', path: 'docs/a.md', kind: 'file' as const },
+    { name: 'b.txt', path: 'src/b.txt', kind: 'file' as const },
+  ];
+  assert.deepEqual(filterTreeNodes(nodes, 'a.md'), [{ name: 'a.md', path: 'docs/a.md', kind: 'file' }]);
+  // 大小写不敏感，且按完整路径匹配（docs/ 前缀也参与命中）
+  assert.deepEqual(filterTreeNodes(nodes, 'DOCS/A'), [{ name: 'a.md', path: 'docs/a.md', kind: 'file' }]);
+  assert.deepEqual(filterTreeNodes(nodes, '工资'), []); // 无命中
+});
+
+test('filterTreeNodes：目录因命中后代而保留，无命中后代的目录隐藏（issue #49 验收 1）', () => {
+  const nodes = [
+    {
+      name: 'docs',
+      path: 'docs',
+      kind: 'dir' as const,
+      children: [
+        { name: 'a.md', path: 'docs/a.md', kind: 'file' as const },
+        {
+          name: 'sub',
+          path: 'docs/sub',
+          kind: 'dir' as const,
+          children: [{ name: 'deep.md', path: 'docs/sub/deep.md', kind: 'file' as const }],
+        },
+      ],
+    },
+    {
+      name: 'src',
+      path: 'src',
+      kind: 'dir' as const,
+      children: [{ name: 'main.py', path: 'src/main.py', kind: 'file' as const }],
+    },
+    { name: 'empty', path: 'empty', kind: 'dir' as const, children: [] },
+  ];
+  // 命中深层文件：只保留祖先链 docs > sub > deep.md，src / empty 隐藏
+  const hit = filterTreeNodes(nodes, 'deep');
+  assert.equal(hit.length, 1);
+  assert.equal(hit[0]?.name, 'docs');
+  assert.equal(hit[0]?.children?.length, 1);
+  assert.equal(hit[0]?.children?.[0]?.name, 'sub');
+  assert.equal(hit[0]?.children?.[0]?.children?.[0]?.name, 'deep.md');
+  // 命中目录直接子文件：保留该目录与命中文件
+  const hit2 = filterTreeNodes(nodes, 'main.py');
+  assert.equal(hit2.length, 1);
+  assert.equal(hit2[0]?.name, 'src');
+  assert.deepEqual(hit2[0]?.children?.map((c) => c.name), ['main.py']);
+  // 空目录（无后代）过滤时必隐藏
+  assert.equal(filterTreeNodes(nodes, 'e').some((n) => n.name === 'empty'), false);
+  // 过滤不修改原树（目录节点是新对象、原结构不变）
+  assert.equal(nodes.length, 3);
+  assert.equal(nodes[0]?.children?.length, 2);
+});
+
+test('filterTreeNodes：`.` 开头条目仍隐藏（issue #49 验收 1，与 buildTree 规则一致）', () => {
+  const nodes = [
+    {
+      name: '.git',
+      path: '.git',
+      kind: 'dir' as const,
+      children: [{ name: 'config', path: '.git/config', kind: 'file' as const }],
+    },
+    { name: '.hidden', path: '.hidden', kind: 'file' as const },
+    {
+      name: 'docs',
+      path: 'docs',
+      kind: 'dir' as const,
+      children: [{ name: '.secret.md', path: 'docs/.secret.md', kind: 'file' as const }],
+    },
+  ];
+  assert.deepEqual(filterTreeNodes(nodes, 'config'), []); // .git/config 被 . 规则隐藏
+  assert.deepEqual(filterTreeNodes(nodes, 'hidden'), []);
+  assert.deepEqual(filterTreeNodes(nodes, 'secret'), []); // docs/.secret.md 被隐藏
+  // 中间目录仅在含非 . 的命中后代时保留
+  const nodes2 = [
+    {
+      name: 'docs',
+      path: 'docs',
+      kind: 'dir' as const,
+      children: [
+        { name: '.secret.md', path: 'docs/.secret.md', kind: 'file' as const },
+        { name: 'plan.md', path: 'docs/plan.md', kind: 'file' as const },
+      ],
+    },
+  ];
+  const hit = filterTreeNodes(nodes2, 'plan');
+  assert.equal(hit.length, 1);
+  assert.deepEqual(hit[0]?.children?.map((c) => c.name), ['plan.md']);
+});
+
+test('filterTreeNodes：查询词首尾空白先 trim（与搜索过滤行为一致）', () => {
+  const nodes = [{ name: 'a.md', path: 'docs/a.md', kind: 'file' as const }];
+  assert.equal(filterTreeNodes(nodes, '  a  ').length, 1);
 });
