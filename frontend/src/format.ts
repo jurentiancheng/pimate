@@ -52,6 +52,17 @@ export function exportFileName(title: string): string {
   return `${name.slice(0, 80)}.md`;
 }
 
+/**
+ * 文档导出文件名（issue #42）：文档名本身已通过 `docFileName` 校验（无非法字符、必含 .md），
+ * 只做 trim 与 .md 后缀防重复（`a.md` → `a.md`，不产出 `a.md.md`）；空名兜底「文档」。
+ */
+export function docExportFileName(name: string): string {
+  let n = name.trim();
+  if (!n) n = '文档';
+  if (!n.toLowerCase().endsWith('.md')) n += '.md';
+  return n;
+}
+
 /** 会话导出 Markdown 的单条消息（docs/specs/03_data_and_api_contract.md §2 导出注记） */
 export interface ExportMessage {
   role: string;

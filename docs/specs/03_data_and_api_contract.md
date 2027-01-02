@@ -99,6 +99,8 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 
 > **会话导出 Markdown 不新增端点**（issue #13，2026-12-31）：前端取 `GET /api/sessions/{sid}`（标题）+ `GET /api/sessions/{sid}/messages`（消息，已按 seq 排序、已脱敏），在浏览器内拼 Markdown 并经 Blob 触发下载；文件名 = 会话标题清理非法字符（`[\\/:*?"<>|]` 与首尾空白/点 → `-`，空则 `会话`）+ `.md`。空会话导出为仅含标题与元信息头的文件，不报错。规格见 `docs/design/04_ui_ux_design.md` §2.2。
 
+> **文档导出 Markdown 不新增端点**（issue #42，2027-01-02）：文档页「导出 Markdown」按钮把当前文档的原始 Markdown 文本（读取接口已返回的内容）经 Blob 下载为 `<文档名>.md`，文件名后缀不重复追加（`format.ts docExportFileName`）；纯前端行为，不改文档 CRUD 语义与表结构。规格见 `docs/design/04_ui_ux_design.md` §2.3。
+
 ## 3. 开放 API（`/openapi/v1/*`，对外部业务系统）
 
 鉴权：`X-User-Id` 必填；配了 `GATEWAY_HMAC_SECRET` 时必须带 `X-Auth-Ts` + `X-Auth-Sign: v1=<hex(hmac_sha256(secret, "<uid>\n<ts>"))>`（±300s，`v1=` 前缀必填），否则 401 `GATEWAY_SIG_INVALID`。限流：每 uid 60 req/min + 并发 SSE ≤4（进程内滑动窗口，单副本依赖）；体积：`message` ≤16KB、body ≤64KB（`Content-Length` 判定）；审计：`<runtime>/logs/openapi-audit-YYYYMMDD.jsonl` 每请求一行（`ts,requestId,userId,appId,method,path,status,runId,hmacOk,latencyMs,ip`；`appId` 键名遗留，值现为 projectId，M2 改名）。
@@ -176,4 +178,5 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | 2027-01-01 | pending | 从历史消息分支新会话（issue #28）：§2 加 `POST /api/sessions/{sid}/fork`（`{upToSeq}`，201 `SessionInfo`；只复制 messages 表消息、不复制 pi 运行时文件；新会话同项目同用户、标题 `源标题 · 分支`；`upToSeq` ≤0 或超最大 seq → 400 `BAD_REQUEST`，越权/不存在 → 404 `SESSION_NOT_FOUND`）；表结构/SSE/错误码无变化；前端类型不变（复用 `SessionInfo`） |
 | 2027-01-02 | v2.1 | 长会话消息分页（issue #34）：`GET /api/sessions/{sid}/detail` 加可选 `limit`（1–200）/`beforeSeq`（≥1）参数，**向后兼容**（不传 = 全量，响应与历史一致）；`beforeSeq` 返回 `seq < beforeSeq` 的最近 N 条（按 seq 升序）；分页响应附带 `page:{hasMore,total}`；`runs`/`events` 始终全量返回；非法参数 400 `BAD_REQUEST`，越权/不存在 404 `SESSION_NOT_FOUND`；无库模式内存会话同语义分页；聊天页首屏只取最近 50 条 + 「加载更早消息」入口（`docs/design/04_ui_ux_design.md` §2.2/§7.1 V21/§7.2 W25）；表结构/SSE/错误码无变化；前端类型 `SessionDetail` 加可选 `page` |
 | 2027-01-02 | v2.2 | 会话复制到另一项目（issue #39）：`POST /api/sessions/{sid}/fork` body 加可选 `projectId`——不传 = 同项目分支（现状语义不变，向后兼容）；传入 = 把 `seq <= upToSeq` 的消息复制到目标项目成新会话（副本沿用源标题、不加「 · 分支」后缀；目标项目不存在/越权 → 404 `PROJECT_NOT_FOUND`；与源项目相同 → 409 `BAD_REQUEST`）；表结构/SSE/错误码集合无变化（409 `BAD_REQUEST` 复用现有码，仅状态码覆盖）；前端 `forkSession` 加可选第三参 |
+| 2027-01-02 | pending | 文档导出 Markdown（issue #42）：**无端点/字段/表结构/SSE/错误码变化**；§2 加导出注记——文档页把当前文档原始 Markdown 经 Blob 下载为 `<文档名>.md`（后缀不重复追加，`format.ts docExportFileName`）；规格见 `docs/design/04_ui_ux_design.md` §2.3/§7.1 V24 |
 

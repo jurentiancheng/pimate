@@ -310,7 +310,7 @@ page-head：h1「项目」/ 副标题「每个项目有独立的会话、文档�
 |---|---|
 | 列表项 | 文件名（1 行 ellipsis，去扩展名后作为显示名，hover `title` 全名）+ 没有第二行（列表 API 不保证返回 mtime，不猜）；点击 → `/projects/:pid/docs/<encodeURIComponent(name)>`。当前项 `.session-item.active` 样式复用 |
 | 新建文档 | 点 `+ 新建文档` → Modal：`文件名` 输入（默认 `新文档.md`）；校验：trim 后 1–80 字符，允许中文/字母数字/`-_.`，自动补 `.md`，拒绝 `/ \ ..` 与以 `.` 开头；`POST /api/projects/{pid}/docs` → 跳该文档 |
-| 工具条 | 左：文件名 + 状态徽标（`已保存` ok / `未保存` warn / `保存中…` neutral）。右：`编辑 / 预览` 分段切换（`.btn-chip` 两枚）、`删除`（`.btn-ghost.danger`） |
+| 工具条 | 左：文件名 + 状态徽标（`已保存` ok / `未保存` warn / `保存中…` neutral）。右：`编辑 / 预览` 分段切换（`.btn-chip` 两枚）、`导出 Markdown`（`.btn-chip`，issue #42：把当前文档原始 Markdown 经 Blob 下载为 `<文档名>.md`，文件名 = `format.ts docExportFileName`（已含 `.md` 不重复追加）；读取中/读取失败禁用；空文档导出为空内容文件不报错；不新增端点）、`删除`（`.btn-ghost.danger`） |
 | 编辑器 | `<textarea class="doc-textarea">`，mono，字号 13，行高 1.6，`min-height: 100%`，自动纵向滚动；**不改** Markdown 原始文本 |
 | 预览 | `Markdown` 组件（`react-markdown` + `remark-gfm`，复用 `components/Markdown.tsx`），最大宽 760 居中 |
 | 保存 | 显式 `保存` 按钮（primary，放在工具条右，仅编辑模式且在未保存时可用）+ `Cmd/Ctrl+S`；`PUT /api/projects/{pid}/docs/{name}`（body：content）。成功 → 徽标变 `已保存`（1.5s 后不变灰，保持 ok 直到下次编辑） |
@@ -721,6 +721,7 @@ tab 内容：
 | V22 | 会话复制到另一项目（issue #39，两形态通用） | hover 会话行出现 `⇥`（`.session-copy`）；点击后 Modal「复制「<标题>」到…」出现，项目列表 = 侧栏 `projects`（与源会话相同的项目 `disabled`）；选中项目 → Network `POST /api/sessions/{sid}/fork` body 含 `projectId` 且 `upToSeq` = 会话当前消息数、201；Modal 关闭、`Notice tone="ok"` 出现（2.5s 自动消失）；侧栏刷新后副本出现在**目标项目分组**且标题 = 源标题（无「 · 分支」后缀）；源会话刷新后内容不变（消息数与归属项目不变）；失败（如手改构造同项目）Modal 内 `.bubble-error` 提示含错误码；无消息会话点复制不发起请求（提示「会话还没有消息，无法复制」） |
 | V23 | 代码块一键复制（issue #40，两形态通用；文档/文件页预览同判据） | 助手回答中的 fenced 代码块（`.md-pre-wrap` 包裹的 `pre`）右上角出现 `复制` 按钮（`.md-copy`，hover 代码块时显性）；点击后 `navigator.clipboard.writeText` 收到代码块原始文本（不含首尾围栏与语言标注行），按钮短暂显示 `已复制`（1.5s 后恢复）；含引号/反斜杠/中文的代码块复制结果与原文一致；行内代码（非 fenced）不出现该按钮；流式输出中的代码块同样渲染按钮（复制当前已到达部分） |
 | V24 | 会话重置（issue #44，两形态通用） | hover 会话行出现 `↻`（`.session-reset`，置顶 `📌` 与重命名 `✎` 之间，`title`/`aria-label` 含「重置会话」）；点击弹出确认 Modal「重置会话？」，文案含「全部历史消息」「不能恢复」；点 `取消` → Modal 关闭且 **Network 无 `POST /api/sessions/<sid>/reset` 请求**；点 `重置` → Network `POST /api/sessions/{sid}/reset` body `{}`、200；Modal 关闭、`Notice tone="ok"`「已重置会话」出现（2.5s 自动消失）；侧栏刷新后该会话 `lastMessagePreview` 消失（列表重拉）；重置当前打开会话时聊天区消息清空（`.bubble-row` 数归零或空态）；会话 busy（流式进行中）时点 `重置` → 409 `SESSION_BUSY`，横幅提示含错误码、**无** `Notice tone="ok"`、消息区不变 |
+| V25 | 文档导出 Markdown（issue #42，仅形态 1 文档页） | 打开任一文档后工具条出现 `导出 Markdown` 按钮；点击后浏览器下载文件名 = 文档名（已含 `.md` 不重复追加）；下载内容 = 页面原始 Markdown 文本（不做渲染转换）；空内容文档点击不报错、产出空内容文件；读取中/读取失败时按钮 `disabled`；未选中文档（无 `:did`）时无该按钮 |
 
 > 每轮取 10 条以内（V10 / V10b / V10c 三选一，按当轮页面）。
 
@@ -821,3 +822,4 @@ tab 内容：
 | 2027-01-02 | pending | 会话复制到另一项目（issue #39）：§2.2 交互表加「会话『复制到…』」行（侧栏会话行 `⇥` 入口 + 项目选择 Modal + `POST /api/sessions/{sid}/fork {upToSeq, projectId}`）；§3.2 Sidebar 属性表加 `onCopySession`；§7.1 加 V22、§7.2 加 W26 判据（编号避开 #34 的 V21/W25）；契约见 `docs/specs/03_data_and_api_contract.md` v2.2（fork body 加可选 `projectId`，向后兼容） |
 | 2027-01-02 | pending | 代码块一键复制（issue #40）：`Markdown` 组件覆写 `pre` 渲染 `.md-pre-wrap` 包裹层 + `.md-copy` 复制按钮（hover 显性、点击 `navigator.clipboard.writeText`、短暂显示「已复制」）；纯函数 `codeBlock.ts codeBlockText` 提取代码块原始文本 + 单测 `codeBlock.test.ts`；§7.1 加 V23 判据（编号避开 #39 的 V22）；纯前端，不改后端/契约、不新增依赖（react-markdown v10 `components` 覆写） |
 | 2027-01-02 | pending | 会话重置入口（issue #44）：侧栏会话行 hover 出 `↻`（`.session-reset`，置顶与重命名之间）+ 确认 Modal（复用删除会话语义）→ `POST /api/sessions/{sid}/reset`；成功后 `useFlash`「已重置会话」+ 重拉侧栏列表；重置当前打开会话时 `ChatPage` 经 `resetSeq` 增量同步清空消息/runs/分页；busy（409 `SESSION_BUSY`）走 `sideError` 横幅链路；§2.2 交互表加行、§3.2 Sidebar 属性表加 `onResetSession`、§7.1 加 V24、§7.2 加 W27 判据（编号避开 #40 的 V23）；纯前端，不改后端/契约、不新增依赖（reset 端点为既有能力） |
+| 2027-01-02 | pending | 文档导出 Markdown（issue #42）：§2.3 工具条加 `导出 Markdown` 按钮（当前文档原始 Markdown 经 Blob 下载为 `<文档名>.md`，读取中/读取失败禁用，空文档可用）；纯函数 `format.ts docExportFileName`（`.md` 后缀不重复追加）+ 单测 `format.test.ts`；§7.1 加 V25 判据（编号避开 #44 的 V24；仅形态 1，B/S 无文档页故不加 W 行）；纯前端，不改后端/契约、不新增依赖 |
