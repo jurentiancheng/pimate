@@ -261,10 +261,12 @@ export const resetSession = (id: string) =>
   request<{ ok?: boolean }>(`/sessions/${encodeURIComponent(id)}/reset`, { method: 'POST', body: '{}' });
 
 /** 从历史消息分支新会话（issue #28）：复制 seq <= upToSeq 的消息到新会话（同项目、同用户） */
-export const forkSession = (id: string, upToSeq: number) =>
+export const forkSession = (id: string, upToSeq: number, projectId?: string) =>
   request<SessionInfo>(`/sessions/${encodeURIComponent(id)}/fork`, {
     method: 'POST',
-    body: JSON.stringify({ upToSeq }),
+    // projectId 可选（issue #39）：传入 = 复制到另一项目（副本沿用源标题，不加「 · 分支」后缀）；
+    // 不传 = 同项目分支（现状语义）。undefined 时 JSON.stringify 会丢弃该键，请求体与旧版一致
+    body: JSON.stringify({ upToSeq, projectId }),
   });
 
 export const deleteSession = (id: string) =>

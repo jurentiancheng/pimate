@@ -392,6 +392,17 @@ export default function App() {
     showOpFlash('已重命名');
   };
 
+  /** 会话复制到另一项目（issue #39）：upToSeq 取会话当前消息数（= 全部已落库消息）；
+   *  成功后重拉列表（副本出现在目标项目分组），轻量成功提示 */
+  const copySession = async (sid: string, projectId: string) => {
+    const session = sessions.find((s) => s.sessionId === sid);
+    const upToSeq = session?.messageCount ?? 0;
+    if (upToSeq <= 0) throw new Error('会话还没有消息，无法复制');
+    await api.forkSession(sid, upToSeq, projectId);
+    await loadSessions();
+    showOpFlash('已复制到目标项目');
+  };
+
   /** 会话置顶 / 取消置顶（issue #24）：成功后重拉列表（置顶优先排序由后端给出） */
   const pinSession = async (sid: string, pinned: boolean) => {
     await api.pinSession(sid, pinned);
@@ -502,6 +513,7 @@ export default function App() {
         onDeleteSession={(sid) => setDeletingSession(findSession(sid))}
         onRenameSession={(sid, title) => renameSession(sid, title)}
         onPinSession={(sid, pinned) => pinSession(sid, pinned)}
+        onCopySession={copySession}
         onSwitchUser={() => setSwitchOpen(true)}
         defaultProjectId={projects.find((p) => p.name === '未归类')?.id ?? null}
         onArchiveProject={(pid, archived) => void archiveProject(pid, archived)}

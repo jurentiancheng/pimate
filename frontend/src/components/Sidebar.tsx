@@ -10,7 +10,8 @@ import {
   SwitchIcon,
   TrashIcon,
 } from './icons';
-import { relTime, highlightSegments } from '../format';
+import { Modal } from './ui';
+import { relTime, highlightSegments, operationErrorText } from '../format';
 import type { ProjectItem, SessionSummary } from '../types';
 
 export interface SidebarProps {
@@ -63,6 +64,8 @@ export interface SidebarProps {
   onRenameSession: (sid: string, title: string) => Promise<void>;
   /** 会话置顶 / 取消置顶（issue #24）：调 PATCH /api/sessions/{sid} {pinned} */
   onPinSession?: (sid: string, pinned: boolean) => Promise<void>;
+  /** issue #39：把会话复制到另一项目——侧栏「复制到…」入口，选中项目后调 POST /api/sessions/{sid}/fork {upToSeq, projectId} */
+  onCopySession?: (sid: string, projectId: string) => Promise<void>;
   onSwitchUser: () => void;
   /** issue #21：侧栏「显示已归档」切换（仅 local；归档项目默认隐藏） */
   showArchivedProjects?: boolean;
@@ -83,6 +86,43 @@ export default function Sidebar(p: SidebarProps) {
   const home = () => go(p.isBS ? '/chat' : '/projects');
   const pickable = typeof window.murre?.pickDirectory === 'function';
 
+  // issue #39：「复制到…」入口——点会话行的 ⇥ 打开项目选择 Modal，选中后调 onCopySession
+  const [copyTarget, setCopyTarget] = useState<SessionSummary | null>(null);
+  const [copyBusy, setCopyBusy] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const closeCopy = () => {
+    if (copyBusy) return;
+    setCopyTarget(null);
+    setCopyError(null);
+  };
+  const doCopy = async (projectId: string) => {
+    if (!copyTarget || !p.onCopySession || copyBusy) return;
+    setCopyBusy(true);
+    setCopyError(null);
+    try {
+      await p.onCopySession(copyTarget.sessionId, projectId);
+      setCopyTarget(null);
+    } catch (e) {
+      // 失败提示留在 Modal 内（含错误码，如「目标项目与源会话相同（BAD_REQUEST）」）
+      setCopyError(operationErrorText('复制', e));
+    } finally {
+      setCopyBusy(false);
+    }
+  };
+
+  // 项目选择 Modal（issue #39）：B/S 与 local 两个 return 分支都要挂载，抽成变量复用
+  const copyModal =
+    copyTarget && p.onCopySession ? (
+      <CopyProjectModal
+        session={copyTarget}
+        projects={p.projects}
+        busy={copyBusy}
+        error={copyError}
+        onCopy={(pid) => void doCopy(pid)}
+        onClose={closeCopy}
+      />
+    ) : null;
+
   const renderSession = (s: SessionSummary, pid?: string) => (
     <SessionRow
       key={s.sessionId}
@@ -94,6 +134,7 @@ export default function Sidebar(p: SidebarProps) {
       onDelete={p.onDeleteSession}
       onRename={p.onRenameSession}
       onPin={p.onPinSession}
+      onCopy={p.onCopySession ? () => setCopyTarget(s) : undefined}
       onCloseNav={p.onCloseNav}
     />
   );
@@ -297,6 +338,8 @@ export default function Sidebar(p: SidebarProps) {
             <span>设置</span>
           </NavLink>
         </nav>
+
+        {copyModal}
       </aside>
     );
   }
@@ -436,7 +479,72 @@ export default function Sidebar(p: SidebarProps) {
           <span>设置</span>
         </NavLink>
       </div>
+
+      {copyModal}
     </aside>
+  );
+}
+
+/**
+ * 「复制到…」项目选择 Modal（issue #39）：两形态共用——B/S 与 local 各返回一个
+ * `<aside>`，Modal 必须在两处都挂载，所以抽成变量复用。
+ * 项目列表复用侧栏已有 `projects`（不新增请求）；与源会话相同的项目禁用
+ * （后端也会 409 拒绝，这里先在 UI 层挡一道）。
+ */
+function CopyProjectModal({
+  session,
+  projects,
+  busy,
+  error,
+  onCopy,
+  onClose,
+}: {
+  session: SessionSummary;
+  projects: ProjectItem[];
+  busy: boolean;
+  error: string | null;
+  onCopy: (projectId: string) => void;
+  onClose: () => void;
+}) {
+  return (
+    <Modal
+      open
+      title={`复制「${session.title || '未命名会话'}」到…`}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>
+            取消
+          </button>
+        </>
+      }
+    >
+      <p className="muted small">
+        选择目标项目：把该会话的全部已落库消息复制过去成新会话，副本沿用当前标题；原会话保持不变。
+      </p>
+      {error ? <div className="bubble-error small pad">{error}</div> : null}
+      <div className="copy-project-list" role="listbox" aria-label="选择目标项目">
+        {projects.length === 0 ? (
+          <div className="muted small pad">还没有项目，先去项目页新建</div>
+        ) : (
+          projects.map((proj) => (
+            <button
+              key={proj.id}
+              type="button"
+              role="option"
+              aria-selected={false}
+              className="copy-project-item"
+              disabled={busy || proj.id === session.projectId}
+              title={proj.id === session.projectId ? '目标项目不能与源会话相同' : proj.name}
+              onClick={() => onCopy(proj.id)}
+            >
+              <span className="ellipsis">{proj.name}</span>
+              {proj.archivedAt ? <span className="project-archived-tag">已归档</span> : null}
+            </button>
+          ))
+        )}
+      </div>
+    </Modal>
   );
 }
 
@@ -454,6 +562,7 @@ function SessionRow({
   onDelete,
   onRename,
   onPin,
+  onCopy,
   onCloseNav,
 }: {
   session: SessionSummary;
@@ -465,6 +574,8 @@ function SessionRow({
   onDelete: (sid: string) => void;
   onRename: (sid: string, title: string) => Promise<void>;
   onPin?: (sid: string, pinned: boolean) => Promise<void>;
+  /** issue #39：「复制到…」入口（未提供 onCopySession 时不渲染按钮） */
+  onCopy?: () => void;
   onCloseNav: () => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -620,6 +731,17 @@ function SessionRow({
           >
             <TrashIcon />
           </button>
+          {onCopy ? (
+            <button
+              type="button"
+              className="session-copy"
+              title="复制到…"
+              aria-label={`复制会话 ${s.title || s.sessionId} 到其他项目`}
+              onClick={onCopy}
+            >
+              ⇥
+            </button>
+          ) : null}
         </>
       )}
     </div>

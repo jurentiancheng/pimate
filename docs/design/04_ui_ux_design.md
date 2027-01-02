@@ -274,6 +274,7 @@ page-head：h1「项目」/ 副标题「每个项目有独立的会话、文档�
 | 未选会话直接输入 | URL 无 `:sid` 时，首次发送按上表建会话（形态 1 用 `pid`，B/S 不传 `projectId`）→ 跳带 sid 的 URL → 立即 `POST /api/chat` |
 | 回答「存为文档」 | **仅形态 1**。每条 assistant 消息（流结束且非流式中）底部操作行：`复制` + `存为文档`。点 `存为文档` 打开 Modal：`文档名` 输入（默认 `<会话标题或「新文档」>-<YYYYMMDD-HHmm>.md`，自动补 `.md`，校验规则同 §2.3）→ 提交 `POST /api/projects/{pid}/docs`（body：name + content=该条回答 markdown 原文）。成功后消息下方按钮变为 `已存为文档 · 打开`（链接 → `/projects/:pid/docs/<name>`）。失败留在 Modal 内 `Field error` |
 | 回答「从此分支」（issue #28，两形态通用） | 每条**已落库**的 assistant 历史消息（id 形如 `h_<seq>`，即非本轮流式中的消息）底部操作行 `复制` 右侧显示 `从此分支`（title 提示「从这条消息开始分支一个新会话」）。点击 → `POST /api/sessions/{sid}/fork` body `{upToSeq: <该消息 seq>}` → 201 后 `navigate` 到新会话（形态 1 `/projects/:pid/chat/<新sid>`、B/S `/chat/<新sid>`，**不 replace**，源会话仍可从侧栏返回）并刷新侧栏列表。分支中按钮文字变 `分支中…` 且全部 `从此分支` 禁用（防重复提交）；失败在 `.bubble-error` 行内提示（含错误文案）。**只复制 `seq <= upToSeq` 的消息**（该条消息本身含在内），新会话标题为 `源标题 · 分支`（源标题空则 `新会话 · 分支`），归属同项目；**pi 运行时上下文不继承**（新会话首条消息由 pi 以新 `--session-id` 重建，模型「失忆」是预期行为，契约注记见 `docs/specs/03_data_and_api_contract.md` §2）；流式中的消息（`a_` 前缀 id、无 seq）不显示该按钮 |
+| 会话「复制到…」（issue #39，两形态通用） | 侧栏会话行 hover 出 `⇥` 按钮（`.session-copy`，置顶 `📌` 左侧）。点击 → Modal「复制「<标题>」到…」：项目选择列表（复用侧栏 `projects`，**不做搜索过滤**；与源会话相同的项目 `disabled` 并提示「目标项目不能与源会话相同」；归档项目带「已归档」标记仍可选）。选中项目 → `POST /api/sessions/{sid}/fork` body `{upToSeq: <会话当前消息数>, projectId}` → 201 后刷新侧栏列表（副本出现在目标项目分组，标题沿用源标题、无「 · 分支」后缀），`Notice tone="ok"` 轻量成功提示（`useFlash`，2.5s 自动消失）；失败在 Modal 内 `.bubble-error` 行内提示含错误码（如「目标项目与源会话相同（BAD_REQUEST）」）；Modal 不自动关闭、可取消。**只复制已落库消息**（与 fork 语义一致），源会话不变；pi 运行时上下文不继承（同「从此分支」注记） |
 | 加载更早消息（issue #34，两形态通用） | 长会话首屏只取最近 **50** 条消息：`GET /api/sessions/{sid}/detail?limit=50`（不传 = 全量，向后兼容；分页时响应带 `page:{hasMore,total}`）。消息区顶部出现 `加载更早消息` 按钮（`.load-earlier`），点击 → `GET /api/sessions/{sid}/detail?limit=50&beforeSeq=<当前最早历史消息 seq>` → 200 后把更早消息**插入顶部**，并用锚点元素恢复滚动位置（视口不跳动）；`page.hasMore=false` 后按钮消失；流式中新消息仍追加在底部（历史消息 id `h_<seq>` 与流式 id 不冲突，按 id 去重防御并发）；无库模式（`db=None`）内存会话同语义分页。`runs`/`events` 时间轴始终全量返回，不随页裁剪（契约见 `docs/specs/03_data_and_api_contract.md` v2.1） |
 | 会话标题 | 侧栏项由会话列表接口返回的 `title`（空则 `未命名会话`） |
 | 导出 Markdown | 会话存在时 `panel-head` 右侧显示 `导出 Markdown` 按钮（流式输出中禁用）。点击 → `GET /api/sessions/{sid}/messages`（已按 seq 排序、已脱敏）→ 前端拼 Markdown（`# 标题` + 导出时间/会话 ID 元信息行 + 每条消息 `## 用户/Pi（时间）` + 内容用比自身更长的反引号围栏包裹，内容自带围栏不破坏格式）→ Blob 下载；文件名 = 标题清理非法字符（`[\\/:*?"<>|]` 与空白 → `-`，空则 `会话`，上限 80 字符）+ `.md`（`format.ts exportFileName`）。空会话导出为仅含标题与元信息头的文件，不报错；失败在 `.bubble-error` 行内提示。两形态一致（issue #13；契约注记见 `docs/specs/03_data_and_api_contract.md` §2） |
@@ -568,6 +569,7 @@ tab 内容：
 | `onOpenSession` | `(sid: string) => void` | — | 是 | 点会话项 |
 | `onDeleteSession` | `(sid: string) => void` | — | 是 | 删除会话（调用方做二次确认） |
 | `onPinSession` | `(sid: string, pinned: boolean) => Promise<void>` | — | 否 | issue #24：会话置顶/取消置顶（不传 = 不渲染 `📌` 按钮） |
+| `onCopySession` | `(sid: string, projectId: string) => Promise<void>` | — | 否 | issue #39：复制会话到另一项目（不传 = 不渲染 `⇥` 按钮）；点击后弹项目选择 Modal（复用 `projects`，与源项目相同项 `disabled`），选中调 `POST /api/sessions/{sid}/fork {upToSeq, projectId}`，失败在 Modal 内行内提示含错误码 |
 | `onSwitchUser` | `() => void` | — | 是 | 打开切换用户 Modal |
 | `defaultProjectId` | `string \| null` | `null` | 否 | issue #21：默认项目「未归类」id；其归档按钮 `disabled` |
 | `onArchiveProject` | `(pid: string, archived: boolean) => void` | — | 否 | issue #21：项目行归档/取消归档（不传 = 不渲染归档按钮） |
@@ -714,6 +716,7 @@ tab 内容：
 | V19 | 侧栏会话置顶 / 取消置顶（issue #24，两形态通用） | hover 会话行出现 `📌`（`.session-pin`）；点击后 Network `PATCH /api/sessions/<sid>` body `{pinned:true}`、200，会话行移到列表最前且标题前出现 `📌`（`.session-pin-mark`）、按钮变 `⊘`（`aria-pressed="true"`）；再点 `⊘` → body `{pinned:false}`、200，恢复原排序且 `📌` 消失；刷新页面后排序与标记保持（来自库）；置顶会话在 `GET /api/sessions` 中始终排在非置顶之前（组内按置顶时间倒序）；越权（他人 sid）→ 404 且状态不变 |
 | V20 | 侧栏会话搜索命中高亮（issue #36，两形态通用） | 搜索框输入关键词后，命中会话行标题（`.session-title`）与最后消息预览（`.session-preview`）中的命中词渲染为 `<mark class="search-hit">`（背景色标记，非纯文本）；大小写不敏感（搜 `hello` 命中标题 `Hello`）；含正则特殊字符的查询按字面量匹配（搜 `a.b` 不命中标题 `aXb`）；清空搜索框后高亮消失、恢复普通渲染；高亮逻辑为纯函数（`format.ts highlightSegments`，片段数组 + 命中标记），单测覆盖无命中/单命中/多命中/大小写不敏感/空查询 |
 | V21 | 长会话分页加载（issue #34，两形态通用） | 打开消息数 >50 的会话：首屏 Network `GET /api/sessions/{sid}/detail?limit=50`（仅 1 次），消息区渲染 ≤50 条且顶部出现 `加载更早消息`（`.load-earlier` 内按钮）；点击后 Network `GET /api/sessions/{sid}/detail?limit=50&beforeSeq=<当前最早历史消息 seq>`、200，旧消息插入顶部且滚动位置保持（锚点元素 `getBoundingClientRect().top` 变化 ≤2px）；`page.hasMore=false` 后按钮消失；流式中新消息仍追加在底部、顺序不乱；无库模式（`db=None`）同语义可用 |
+| V22 | 会话复制到另一项目（issue #39，两形态通用） | hover 会话行出现 `⇥`（`.session-copy`）；点击后 Modal「复制「<标题>」到…」出现，项目列表 = 侧栏 `projects`（与源会话相同的项目 `disabled`）；选中项目 → Network `POST /api/sessions/{sid}/fork` body 含 `projectId` 且 `upToSeq` = 会话当前消息数、201；Modal 关闭、`Notice tone="ok"` 出现（2.5s 自动消失）；侧栏刷新后副本出现在**目标项目分组**且标题 = 源标题（无「 · 分支」后缀）；源会话刷新后内容不变（消息数与归属项目不变）；失败（如手改构造同项目）Modal 内 `.bubble-error` 提示含错误码；无消息会话点复制不发起请求（提示「会话还没有消息，无法复制」） |
 
 > 每轮取 10 条以内（V10 / V10b / V10c 三选一，按当轮页面）。
 
@@ -740,6 +743,7 @@ tab 内容：
 | W23 | 侧栏会话置顶 / 取消置顶（issue #24，B/S） | 同 V19；另：bob 标签页（`?uid=bob`）置顶 alice 的会话（手改 URL 构造）→ 404 且 alice 侧状态不变；`<768px` 抽屉态会话行同样出 `📌` 按钮；折叠态（56px）不渲染会话行，置顶不出现入口 |
 | W24 | 侧栏会话搜索命中高亮（issue #36，B/S） | 同 V20；另：bob 标签页（`?uid=bob`）的高亮只作用于 bob 自己的会话行（列表本身隔离）；清空搜索框后高亮消失（`document.querySelectorAll('.search-hit').length === 0`） |
 | W25 | 长会话分页加载（issue #34，B/S） | 同 V21；另：越权会话（他人 sid）打开 → 空态 `会话不存在`，不白屏、无 5xx 文案；`<768px` 抽屉态下「加载更早消息」按钮可见可点 |
+| W26 | 会话复制到另一项目（issue #39，B/S） | 同 V22；另：B/S 侧栏项目列表来自 `GET /api/projects`（gateway 模式同样可用）；bob 标签页复制 alice 的会话（手改构造）→ 404 `SESSION_NOT_FOUND` 且 Modal 内提示，不白屏；`<768px` 抽屉态会话行同样出 `⇥` 按钮；折叠态（56px）不渲染会话行，复制不出现入口 |
 
 ### 7.3 模型供应商 tab（v1.2）→ 已拆出
 
@@ -809,3 +813,4 @@ tab 内容：
 | 2027-01-01 | v1.13 | 会话置顶（issue #24）：§1.2 会话面板行加置顶标记与 `📌` 按钮描述（`.session-pin-mark` / `.session-pin`）；§3.2 Sidebar 属性表加 `onPinSession`；§7.1 加 V19、§7.2 加 W23 判据（编号避开 #28 的 V18/W22）；契约见 `docs/specs/03_data_and_api_contract.md` v2.0（`PATCH /api/sessions/{sid}` 加 `pinned` 字段，不新增端点） |
 | 2027-01-02 | pending | 会话搜索结果高亮命中词（issue #36）：§1.2 会话面板行加「搜索态命中词高亮」描述（`<mark class="search-hit">`）；§3.2 `sessionQuery` 用途注记（传给 `SessionRow` 做高亮）；§7.1 加 V20、§7.2 加 W24 判据（编号避开 #24 的 V19/W23）；高亮纯函数 `format.ts highlightSegments` + 单测；纯前端展示层，不改后端/契约、不新增依赖 |
 | 2027-01-02 | v1.15 | 长会话分页加载（issue #34）：§2.2 交互表加「加载更早消息」行（首屏只取最近 50 条，顶部入口向前追加一页 + 滚动位置保持）；§7.1 加 V21、§7.2 加 W25 判据（编号避开 #24 的 V19/W23 与 #36 的 V20/W24）；契约见 `docs/specs/03_data_and_api_contract.md` v2.1（`GET /api/sessions/{sid}/detail` 加可选 `limit`/`beforeSeq`，向后兼容） |
+| 2027-01-02 | pending | 会话复制到另一项目（issue #39）：§2.2 交互表加「会话『复制到…』」行（侧栏会话行 `⇥` 入口 + 项目选择 Modal + `POST /api/sessions/{sid}/fork {upToSeq, projectId}`）；§3.2 Sidebar 属性表加 `onCopySession`；§7.1 加 V22、§7.2 加 W26 判据（编号避开 #34 的 V21/W25）；契约见 `docs/specs/03_data_and_api_contract.md` v2.2（fork body 加可选 `projectId`，向后兼容） |

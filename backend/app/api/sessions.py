@@ -198,16 +198,26 @@ async def reset_session(session_id: str, request: Request, uid: Uid) -> dict[str
 async def fork_session(
     session_id: str, payload: SessionForkRequest, request: Request, uid: Uid
 ) -> dict[str, Any]:
-    """从历史消息分支新会话（issue #28）。
+    """从历史消息分支新会话（issue #28；issue #39 起支持复制到另一项目）。
 
-    复制原会话中 seq <= upToSeq 的消息到新会话（同项目、同用户）。只复制 messages 表
+    复制原会话中 seq <= upToSeq 的消息到新会话。只复制 messages 表
     消息，不复制 pi 运行时文件——新会话首条消息时 pi 以新 --session-id 重建上下文，
     模型不继承旧上下文是预期行为；运行中的会话可 fork，只取已落库消息；原会话不受影响。
+
+    不传 `projectId` = 同项目分支（现状语义，标题加「 · 分支」后缀）；传入 `projectId`
+    = 复制到另一项目（副本沿用源标题，不加后缀；目标项目归属校验先于复制执行，
+    越权/不存在同 404 PROJECT_NOT_FOUND；与源项目相同 → 409 BAD_REQUEST）。
     """
     db = request.app.state.db
     if db is None:
         raise ApiError("INTERNAL_ERROR", "未配置数据库，无法分支会话")
-    row = await history.fork_session(db, uid, session_id, payload.upToSeq)
+    if payload.projectId:
+        # 归属校验：别人的/不存在的项目 id 直接 404（与 list_sessions 的 projectId 校验一致），
+        # 不泄露存在性；同项目冲突由 service 层统一拒绝（409 BAD_REQUEST）
+        await request.app.state.projects.get(uid, payload.projectId)
+    row = await history.fork_session(
+        db, uid, session_id, payload.upToSeq, target_project_id=payload.projectId
+    )
     created = row.get("created_at")
     return {
         "sessionId": row["id"],

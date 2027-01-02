@@ -430,10 +430,24 @@ async def load_session(db: Database, user_id: str, session_id: str) -> dict[str,
     return row
 
 
-async def fork_session(db: Database, user_id: str, session_id: str, up_to_seq: int) -> dict[str, Any]:
+async def fork_session(
+    db: Database,
+    user_id: str,
+    session_id: str,
+    up_to_seq: int,
+    *,
+    target_project_id: str | None = None,
+) -> dict[str, Any]:
     """从历史消息分支新会话（issue #28）：复制 seq <= up_to_seq 的消息到新会话。
 
-    - 归属校验复用 load_session（越权/不存在同 404）；新会话与原会话同项目、同用户。
+    - 归属校验复用 load_session（越权/不存在同 404）；新会话与原会话同用户。
+    - `target_project_id`（issue #39，可选）：传入时把消息复制到**另一项目**——
+      目标项目必须属于当前用户（由路由层 projects.get 校验，越权/不存在同 404
+      PROJECT_NOT_FOUND，不泄露存在性）；与源项目相同 → 409 BAD_REQUEST（消息说明
+      「目标项目与源会话相同」；BAD_REQUEST 默认 400，这里显式覆盖为 409）；副本沿用源标题
+      （空/占位名用「新会话」，截断至 60），**不加「 · 分支」后缀**。
+    - 不传 `target_project_id` = 同项目分支（现状语义）：新会话与原会话同项目，
+      标题为「源标题 · 分支」。
     - 只复制 messages 表消息（已脱敏文本），不复制 pi 运行时文件（pi-sessions/*.jsonl）——
       新会话首条消息时 pi 以新 --session-id 重建上下文，模型不继承旧上下文是预期行为。
     - 运行中的会话可 fork：只取已落库消息（流式未完成的不在 messages 表）。
@@ -442,11 +456,23 @@ async def fork_session(db: Database, user_id: str, session_id: str, up_to_seq: i
     - up_to_seq ≤0 或超出现有最大 seq → 400 BAD_REQUEST。
     """
     source = await load_session(db, user_id, session_id)
-    # 标题：源标题空/占位名时用「新会话」，总长截断至 60（与 PATCH 重命名同限）
+
+    # 目标项目（issue #39）：归属校验由调用方完成（路由层 projects.get 越权/不存在同 404），
+    # 这里只拒绝与源项目相同（复制语义要求换项目；同项目用不传 projectId 的分支即可）。
+    # 冲突用 409（与 SESSION_BUSY/DUPLICATE_REQUEST 同码段），BAD_REQUEST 默认 400 需显式覆盖
+    target_pid: Any = source["project_id"]
+    if target_project_id:
+        if target_project_id == source["project_id"]:
+            raise ApiError("BAD_REQUEST", "目标项目与源会话相同", status=409)
+        target_pid = target_project_id
+
+    # 标题：源标题空/占位名时用「新会话」，总长截断至 60（与 PATCH 重命名同限）。
+    # 复制语义（传了 projectId）不加「 · 分支」后缀；分支语义（现状）才加。
     base = (source.get("title") or "").strip()
     if not base or base in {"新会话", "未命名会话"}:
         base = "新会话"
-    title = f"{base} · 分支"[:60]
+    title = base if target_project_id else f"{base} · 分支"
+    title = title[:60]
 
     max_row = await db.fetchone(
         "select coalesce(max(seq), 0) as seq from messages where session_id = %s",
@@ -460,7 +486,7 @@ async def fork_session(db: Database, user_id: str, session_id: str, up_to_seq: i
     await db.execute(
         "insert into sessions (id, user_id, title, project_id, message_count)"
         " values (%s, %s, %s, %s, %s)",
-        (new_sid, user_id, title, source["project_id"], up_to_seq),
+        (new_sid, user_id, title, target_pid, up_to_seq),
     )
     await db.execute(
         """insert into messages (session_id, seq, role, content)
@@ -473,7 +499,7 @@ async def fork_session(db: Database, user_id: str, session_id: str, up_to_seq: i
         " from sessions where id = %s",
         (new_sid,),
     )
-    return row or {"id": new_sid, "title": title, "project_id": source["project_id"], "message_count": up_to_seq}
+    return row or {"id": new_sid, "title": title, "project_id": target_pid, "message_count": up_to_seq}
 
 
 async def session_messages(db: Database, user_id: str, session_id: str) -> list[dict[str, Any]]:

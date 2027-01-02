@@ -1838,6 +1838,75 @@ pre,
   opacity: 1;
 }
 
+/* 会话复制到另一项目（issue #39）：⇥ 按钮在置顶左侧，hover 才显性 */
+.session-copy {
+  position: absolute;
+  right: 70px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.14s ease, color 0.14s ease;
+}
+
+.session-copy:hover {
+  color: var(--text);
+  background: var(--panel-3);
+}
+
+.session-item:hover .session-copy,
+.session-copy:focus-visible {
+  opacity: 1;
+}
+
+/* 「复制到…」项目选择列表（issue #39）：简单列表，不做搜索过滤 */
+.copy-project-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 320px;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+
+.copy-project-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.copy-project-item:hover:not(:disabled) {
+  background: var(--panel-3);
+}
+
+.copy-project-item:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.copy-project-item .ellipsis {
+  flex: 1;
+  min-width: 0;
+}
+
 /* 会话重命名（issue #12）：✎ 按钮与删除按钮同列，hover 才显性 */
 .session-rename {
   position: absolute;

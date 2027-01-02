@@ -24,6 +24,9 @@ class SessionPatchRequest(BaseModel):
 class SessionForkRequest(BaseModel):
     # 从历史消息分支新会话（issue #28）：复制 seq <= upToSeq 的消息到新会话
     upToSeq: int
+    # 复制到另一项目（issue #39，可选）：传入时把 seq <= upToSeq 的消息复制到该项目
+    # 成新会话（副本沿用源标题，不加「 · 分支」后缀）；不传 = 同项目分支（现状语义）
+    projectId: str | None = None
 
 
 class ProjectCreateRequest(BaseModel):
