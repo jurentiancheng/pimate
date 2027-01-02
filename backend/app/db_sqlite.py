@@ -46,7 +46,9 @@ create table if not exists sessions (
     tenant_id      text,
     created_at     text not null {_TS_DEFAULT},
     updated_at     text not null {_TS_DEFAULT},
-    message_count  int not null default 0
+    message_count  int not null default 0,
+    -- 会话置顶（issue #24）：置顶时间；NULL = 未置顶
+    pinned_at      text
 );
 
 create table if not exists messages (
@@ -92,7 +94,7 @@ create index if not exists idx_events_run on events(run_id, seq);
 create index if not exists idx_sessions_user on sessions(user_id, project_id, updated_at desc);
 """
 
-TIME_COLUMNS = {"created_at", "updated_at", "started_at", "ended_at", "archived_at"}
+TIME_COLUMNS = {"created_at", "updated_at", "started_at", "ended_at", "archived_at", "pinned_at"}
 
 
 def _now_iso() -> str:
@@ -164,6 +166,10 @@ class SqliteDatabase:
         project_cols = {row["name"] for row in conn.execute("pragma table_info(projects)")}
         if "source_dir" not in project_cols:
             conn.execute("alter table projects add column source_dir text")
+        # 老库补列：sessions.pinned_at（issue #24 会话置顶）
+        session_cols = {row["name"] for row in conn.execute("pragma table_info(sessions)")}
+        if "pinned_at" not in session_cols:
+            conn.execute("alter table sessions add column pinned_at text")
         # 老索引定义含 app_id：同名索引不会被 if not exists 重建，这里显式重建
         conn.execute("drop index if exists idx_sessions_user")
         conn.execute(

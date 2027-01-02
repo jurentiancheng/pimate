@@ -1851,6 +1851,48 @@ pre,
   opacity: 1;
 }
 
+/* 会话置顶（issue #24）：📌 按钮在重命名左侧，hover 才显性；已置顶时标题前有 📌 标记 */
+.session-pin {
+  position: absolute;
+  right: 48px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.14s ease, color 0.14s ease;
+}
+
+.session-pin:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--panel-3);
+}
+
+.session-pin:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.session-item:hover .session-pin,
+.session-pin:focus-visible,
+/* 已置顶的会话：标记常显，提示用户此会话被固定 */
+.session-pin[aria-pressed='true'] {
+  opacity: 1;
+}
+
+.session-pin-mark {
+  margin-right: 4px;
+  font-size: 11px;
+}
+
 .session-edit {
   flex: 1;
   min-width: 0;

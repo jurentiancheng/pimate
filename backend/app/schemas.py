@@ -14,8 +14,11 @@ class SessionCreateRequest(BaseModel):
 
 
 class SessionPatchRequest(BaseModel):
-    # 会话重命名（issue #12）：trim 后 1–60 字符，空/超长 400 BAD_REQUEST
-    title: str
+    # 会话重命名（issue #12）：trim 后 1–60 字符，空/超长 400 BAD_REQUEST；
+    # 不传 = 不改标题（issue #24 起允许只传 pinned）
+    title: str | None = None
+    # 会话置顶（issue #24）：true 置顶写 pinned_at=now()，false 取消置 null；不传 = 不改
+    pinned: bool | None = None
 
 
 class SessionForkRequest(BaseModel):

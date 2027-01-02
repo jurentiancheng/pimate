@@ -1,7 +1,7 @@
 ---
 title: 数据模型与接口契约（as-built 基线）
-status: ✅ 基线 v1.9（2027-01-01，与代码一致；v1.4 项目文件上传：新增 `POST /api/projects/{pid}/files/upload`，issue #16；v1.5 会话搜索：`GET /api/sessions` 加 `q` 参数，issue #15；v1.6 会话导出 Markdown 注记，issue #13，无端点变化；v1.7 会话重命名：`PATCH /api/sessions/{sid}`，issue #12；v1.8 项目归档：`PATCH /api/projects/{pid}` 加 `archived` 字段，issue #21；v1.9 会话列表加最后消息预览：`GET /api/sessions` 的 `SessionSummary` 加 `lastMessagePreview`，issue #22，无端点变化）
-version: v1.9
+status: ✅ 基线 v2.0（2027-01-01，与代码一致；v1.4 项目文件上传：新增 `POST /api/projects/{pid}/files/upload`，issue #16；v1.5 会话搜索：`GET /api/sessions` 加 `q` 参数，issue #15；v1.6 会话导出 Markdown 注记，issue #13，无端点变化；v1.7 会话重命名：`PATCH /api/sessions/{sid}`，issue #12；v1.8 项目归档：`PATCH /api/projects/{pid}` 加 `archived` 字段，issue #21；v1.9 会话列表加最后消息预览：`GET /api/sessions` 的 `SessionSummary` 加 `lastMessagePreview`，issue #22，无端点变化；v2.0 会话置顶：`PATCH /api/sessions/{sid}` 加 `pinned` 字段、`sessions` 表加 `pinned_at` 列，issue #24）
+version: v2.0
 date: 2027-01-01
 scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘布局。设计理由见 docs/specs/02_architecture.md；产品口径见 docs/requirements/01_product_framework.md
 ---
@@ -17,7 +17,7 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | 表 | 列 | 约束 / 索引 |
 |---|---|---|
 | `projects` | `id text pk`、`user_id text not null`、`name text not null`、`description text not null default ''`、`created_at`、`updated_at`、`archived_at`（issue #21 启用：归档时间，null=未归档） | `idx_projects_user(user_id, updated_at desc)` |
-| `sessions` | `id text pk`、`user_id text not null`、`title text not null default '新会话'`、`project_id text not null → projects(id) on delete cascade`、`app_id text not null default 'demo'`（**停写，M2 drop**）、`tenant_id text`（**停写**）、`created_at`、`updated_at`、`message_count int default 0` | `idx_sessions_user(user_id, app_id, updated_at desc)`（保留原索引名） |
+| `sessions` | `id text pk`、`user_id text not null`、`title text not null default '新会话'`、`project_id text not null → projects(id) on delete cascade`、`app_id text not null default 'demo'`（**停写，M2 drop**）、`tenant_id text`（**停写**）、`created_at`、`updated_at`、`message_count int default 0`、`pinned_at`（issue #24 启用：置顶时间，null=未置顶） | `idx_sessions_user(user_id, app_id, updated_at desc)`（保留原索引名） |
 | `messages` | `id` 自增、`session_id → sessions(id) on delete cascade`、`seq int`、`role text`（`user`/`assistant`）、`content text`（脱敏后全文）、`created_at` | `unique(session_id, seq)` |
 | `runs` | `id text pk`（= SSE `runId`）、`session_id → sessions`、`request_id text`、`started_at`、`ended_at`、`stop_reason`、`model_provider`、`model_id`、`input_tokens`、`output_tokens`、`duration_ms`、`error_code`、`error_message` | `idx_runs_session(session_id, started_at)` |
 | `events` | `id` 自增、`run_id → runs(id) on delete cascade`、`seq int`、`type text`、`name`、`status`、`duration_ms`、`payload`（jsonb / TEXT JSON，落库前 64KB 截断）、`created_at` | `unique(run_id, seq)`、`idx_events_run(run_id, seq)` |
@@ -34,6 +34,7 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | 归属 | 所有查询/写入都带 `user_id`（项目、会话、文档、文件）；越权与不存在同 `404 SESSION_NOT_FOUND` / `PROJECT_NOT_FOUND` / `FILE_NOT_FOUND` |
 | 项目删除 | 级联删会话（库）+ 关闭内存会话 + 删 `users/<uid>/projects/<pid>/` 目录 |
 | 项目归档 | `PATCH /api/projects/{pid}` `{archived: true/false}`（issue #21）：归档写 `archived_at=now()`、取消归档置 null；归档项目从 `GET /api/projects` 与 `GET /api/projects/{pid}` 隐藏（与不存在同 404），**不删数据**（会话/文档/目录保留，恢复后仍在）；默认项目「未归类」拒绝归档（400 `BAD_REQUEST`，`ensure_default` 兜底依赖它）；越权归档/恢复同 404 `PROJECT_NOT_FOUND` |
+| 会话置顶 | `PATCH /api/sessions/{sid}` `{pinned: true/false}`（issue #24）：置顶写 `pinned_at=now()`、取消置 null；置顶会话在 `GET /api/sessions` 排最前（组内 `pinned_at desc`），其余按 `updated_at desc`；只更新库与内存，不重启会话；越权置顶/取消同 404 `SESSION_NOT_FOUND` |
 | 会话删除 | 删库行（级联 messages/runs/events）+ 删磁盘三处：`pi-sessions/*_<sid>.jsonl`、`logs/<sid>.jsonl`、`agents/<sid>/`（失败只打日志，不回滚库里已删） |
 | 文档 / 文件 | **不建表**：`users/<uid>/projects/<pid>/docs/*.md` 即文档，其他文件是只读项目文件（文件即事实源） |
 | 文档名 | trim 1–80 字符，自动补 `.md`，拒 `/`、`\`、`..`、以 `.` 开头（`DOC_NAME_INVALID`）；重名 `DOC_EXISTS`（409） |
@@ -78,9 +79,9 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | POST | `/api/projects/{pid}/docs` | `{name, content?}` | 201 `{name}`；重名 409 `DOC_EXISTS` |
 | GET / PUT / DELETE | `/api/projects/{pid}/docs/{name}` | GET —；PUT `{content}`；DELETE — | `{name,content}` / `{name,content}` / 204 |
 | POST | `/api/sessions` | `{projectId?, title?, clientId?}` | 201 `SessionInfo`（含 `projectId`，**无 `appId`**）；不传 `projectId` 落用户默认项目「未归类」（B/S 模式即用此路径，id=`p_`+sha256(uid:default) 幂等，`services/sessions.py:50-52`） |
-| GET | `/api/sessions?projectId=&q=` | — | `{items:[SessionSummary]}`；带 `projectId` 时先校验归属（不是自己的 → 404）；**不传 `projectId` 返回该用户全部会话**（B/S 模式用，`api/sessions.py:36-66`）；`q` 为会话搜索词（issue #15）：按**标题 + 消息全文**过滤（`title like / ilike` 或 `exists messages.content`），**大小写不敏感**（PG `ILIKE`，SQLite `LOWER` 等价），`%`/`_` 按字面匹配（参数化 + escape），空串/纯空白视为不过滤；搜索仍受 `user_id` 隔离（bob 搜不到 alice 的会话）；无库模式（`db=None`）只按标题过滤；每项另含 `lastMessagePreview`（issue #22）：该会话 `seq` 最大消息的**纯文本**内容（Markdown 代码块/行内代码剥离、折叠空白）截断至 ≤80 字符（超出加 `…`），无消息 / 无内容 / 无库模式为 `null`，与 `q`、`projectId`、用户隔离叠加 |
+| GET | `/api/sessions?projectId=&q=` | — | `{items:[SessionSummary]}`；带 `projectId` 时先校验归属（不是自己的 → 404）；**不传 `projectId` 返回该用户全部会话**（B/S 模式用，`api/sessions.py:36-66`）；`q` 为会话搜索词（issue #15）：按**标题 + 消息全文**过滤（`title like / ilike` 或 `exists messages.content`），**大小写不敏感**（PG `ILIKE`，SQLite `LOWER` 等价），`%`/`_` 按字面匹配（参数化 + escape），空串/纯空白视为不过滤；搜索仍受 `user_id` 隔离（bob 搜不到 alice 的会话）；无库模式（`db=None`）只按标题过滤；每项另含 `lastMessagePreview`（issue #22）：该会话 `seq` 最大消息的**纯文本**内容（Markdown 代码块/行内代码剥离、折叠空白）截断至 ≤80 字符（超出加 `…`），无消息 / 无内容 / 无库模式为 `null`，与 `q`、`projectId`、用户隔离叠加；**排序（issue #24）**：置顶会话在前（组内按 `pinned_at desc`），其余按 `updated_at desc`；每项另含 `pinnedAt`（置顶时间 ISO，null=未置顶） |
 | GET | `/api/sessions/{sid}` | — | `SessionInfo` |
-| PATCH | `/api/sessions/{sid}` | `{title}` | 200 `SessionInfo`；标题 trim 后 1–60 字符，否则 400 `BAD_REQUEST`；越权/不存在 404 `SESSION_NOT_FOUND`；只更新库与内存标题，**不重启会话**（`services/sessions.py:131`） |
+| PATCH | `/api/sessions/{sid}` | `{title?, pinned?}` | 200 `SessionInfo`；`title` trim 后 1–60 字符，否则 400 `BAD_REQUEST`；`pinned` 可选（issue #24）：true 置顶写 `pinnedAt=now()`、false 取消置 null；两者都可选、至少改一项，空 body 返回当前状态（幂等）；越权/不存在 404 `SESSION_NOT_FOUND`；只更新库与内存，**不重启会话**（`services/sessions.py`） |
 | GET | `/api/sessions/{sid}/detail` | — | `{sessionId,title,projectId,createdAt,updatedAt,messages[],runs:[RunRecord]}`（历史时间轴） |
 | GET | `/api/sessions/{sid}/messages` | — | `{messages:[{seq,role,content,at}]}` |
 | POST | `/api/sessions/{sid}/reset` | `{}` | 清空对话（保留配置） |
@@ -171,5 +172,6 @@ scope: 表结构 / 控制台 API / 开放 API / SSE 事件 / 错误码 / 磁盘�
 | 2026-12-31 | v1.7 | 会话重命名（issue #12）：§2 加 `PATCH /api/sessions/{sid}`（`{title}`，trim 后 1–60 字符，400 `BAD_REQUEST` / 404 `SESSION_NOT_FOUND`；只更新库与内存标题，不重启会话）；表结构/SSE 无变化 |
 | 2027-01-01 | v1.8 | 项目归档（issue #21）：`PATCH /api/projects/{pid}` 加 `archived?: boolean`（true 归档写 `archived_at=now()`、false 取消归档置 null）；`GET /api/projects` 响应加 `sourceDir`/`archivedAt` 并保持隐藏归档项目；§1.1 `archived_at` 列改为启用；§1.2 加「项目归档」业务规则（归档不删数据、可恢复、默认项目拒绝归档 400 `BAD_REQUEST`、越权同 404）；不新增端点/错误码 |
 | 2027-01-01 | v1.9 | 会话列表最后消息预览（issue #22）：`GET /api/sessions` 的 `SessionSummary` 加 `lastMessagePreview?: string \| null`——该会话 `seq` 最大消息的纯文本预览（Markdown 代码剥离、折叠空白），截断至 ≤80 字符（超出加 `…`）；无消息/无内容/无库模式为 `null`。同一条聚合 SQL 内取每会话最后一条消息（相关子查询，无 N+1；PG 与 SQLite 双方言）；表结构/SSE/错误码无变化 |
+| 2027-01-01 | v2.0 | 会话置顶（issue #24）：`PATCH /api/sessions/{sid}` 加 `pinned?: boolean`（true 置顶写 `pinned_at=now()`、false 取消置 null；`title` 同步改为可选，两者至少改一项，空 body 幂等返回当前状态）；`GET /api/sessions` 排序改为置顶优先（组内 `pinned_at desc`，其余 `updated_at desc`），`SessionSummary`/`SessionInfo` 加 `pinnedAt`；§1.1 `sessions` 表加 `pinned_at` 列（老库补列，PG 与 SQLite 启动自动迁移）；§1.2 加「会话置顶」业务规则；不新增端点/错误码 |
 | 2027-01-01 | pending | 从历史消息分支新会话（issue #28）：§2 加 `POST /api/sessions/{sid}/fork`（`{upToSeq}`，201 `SessionInfo`；只复制 messages 表消息、不复制 pi 运行时文件；新会话同项目同用户、标题 `源标题 · 分支`；`upToSeq` ≤0 或超最大 seq → 400 `BAD_REQUEST`，越权/不存在 → 404 `SESSION_NOT_FOUND`）；表结构/SSE/错误码无变化；前端类型不变（复用 `SessionInfo`） |
 
