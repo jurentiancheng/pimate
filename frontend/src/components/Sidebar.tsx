@@ -6,6 +6,7 @@ import {
   FolderIcon,
   LogoMark,
   PlusIcon,
+  RefreshIcon,
   SettingsIcon,
   SwitchIcon,
   TrashIcon,
@@ -60,6 +61,8 @@ export interface SidebarProps {
   picking: boolean;
   onOpenSession: (sid: string, pid?: string) => void;
   onDeleteSession: (sid: string) => void;
+  /** issue #44：会话重置（侧栏行操作区入口，调用方做二次确认；不传 = 不渲染按钮） */
+  onResetSession?: (sid: string) => void;
   /** 会话重命名（issue #12）：就地编辑，保存调 PATCH /api/sessions/{sid} */
   onRenameSession: (sid: string, title: string) => Promise<void>;
   /** 会话置顶 / 取消置顶（issue #24）：调 PATCH /api/sessions/{sid} {pinned} */
@@ -132,6 +135,7 @@ export default function Sidebar(p: SidebarProps) {
       query={p.sessionQuery}
       onOpen={p.onOpenSession}
       onDelete={p.onDeleteSession}
+      onReset={p.onResetSession}
       onRename={p.onRenameSession}
       onPin={p.onPinSession}
       onCopy={p.onCopySession ? () => setCopyTarget(s) : undefined}
@@ -560,6 +564,7 @@ function SessionRow({
   query,
   onOpen,
   onDelete,
+  onReset,
   onRename,
   onPin,
   onCopy,
@@ -572,6 +577,8 @@ function SessionRow({
   query: string;
   onOpen: (sid: string, pid?: string) => void;
   onDelete: (sid: string) => void;
+  /** issue #44：会话重置入口（未提供 onResetSession 时不渲染按钮） */
+  onReset?: (sid: string) => void;
   onRename: (sid: string, title: string) => Promise<void>;
   onPin?: (sid: string, pinned: boolean) => Promise<void>;
   /** issue #39：「复制到…」入口（未提供 onCopySession 时不渲染按钮） */
@@ -711,6 +718,17 @@ function SessionRow({
               onClick={() => void togglePin()}
             >
               {pinned ? '⊘' : '📌'}
+            </button>
+          ) : null}
+          {onReset ? (
+            <button
+              type="button"
+              className="session-reset"
+              title="重置会话"
+              aria-label={`重置会话 ${s.title || s.sessionId}`}
+              onClick={() => onReset(s.sessionId)}
+            >
+              <RefreshIcon />
             </button>
           ) : null}
           <button

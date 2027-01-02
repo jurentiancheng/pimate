@@ -53,12 +53,15 @@ export default function ChatPage({
   canRequest,
   onSessionsChanged,
   sessions,
+  resetSeq,
 }: {
   isBS: boolean;
   canRequest: boolean;
   onSessionsChanged: () => void;
   /** 侧栏会话列表（App 共享状态）：重命名后标题即时同步到聊天页头（issue #12） */
   sessions: SessionSummary[];
+  /** issue #44：会话重置增量（App 重置当前打开会话后自增）：sid 不变但消息区要清空重拉 */
+  resetSeq?: number;
 }) {
   const { pid: routePid = '', sid } = useParams();
   // 形态 1 由 ProjectLayout 提供上下文；B/S 没有 Provider，返回 null（04 §8 H10）
@@ -223,6 +226,25 @@ export default function ChatPage({
     }
     void loadDetail(sid);
   }, [sid, loadDetail]);
+
+  // issue #44：会话重置（侧栏确认弹窗 → App 调 POST /api/sessions/{sid}/reset 成功）后
+  // sid 不变但后端已清空消息与 pi 上下文：同步清空聊天区（消息/runs/分页状态），
+  // 避免「重置了但界面没变」的困惑。首挂载（resetSeq=0）跳过，由 loadDetail 负责首拉。
+  const resetSeqRef = useRef(resetSeq ?? 0);
+  useEffect(() => {
+    const seq = resetSeq ?? 0;
+    if (seq === resetSeqRef.current) return;
+    resetSeqRef.current = seq;
+    if (!sid) return;
+    setMessages([]);
+    setRuns([]);
+    setThinking('');
+    setHasMore(false);
+    setEarlierError(null);
+    setLastRun(null);
+    // 重新拉一次 detail，确认重置后的空状态（含标题等元信息刷新）
+    void loadDetail(sid);
+  }, [resetSeq, sid, loadDetail]);
 
   useEffect(() => {
     const el = messageListRef.current;
