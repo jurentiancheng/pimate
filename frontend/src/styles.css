@@ -1998,6 +1998,39 @@ pre,
   font-size: 11px;
 }
 
+/* 会话重置（issue #44）：↻ 按钮在置顶与重命名之间，hover 才显性 */
+.session-reset {
+  position: absolute;
+  right: 92px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.14s ease, color 0.14s ease;
+}
+
+.session-reset svg {
+  width: 14px;
+  height: 14px;
+}
+
+.session-reset:hover {
+  color: var(--text);
+  background: var(--panel-3);
+}
+
+.session-item:hover .session-reset,
+.session-reset:focus-visible {
+  opacity: 1;
+}
+
 .session-edit {
   flex: 1;
   min-width: 0;
